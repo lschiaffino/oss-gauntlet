@@ -1,0 +1,19 @@
+# What the gauntlet looks for. Topics rotate: each run takes the 1-2 used least recently.
+# seed_repos are checked first; search_terms feed `gh search issues`.
+
+topics:
+  terminal_ui:
+    search_terms: ["tui", "terminal ui", "ascii art", "cli colors"]
+    seed_repos: [charmbracelet/bubbletea, charmbracelet/lipgloss, vadimdemedes/ink, Textualize/rich]
+  messaging:
+    search_terms: ["whatsapp", "chat inbox", "webhook"]
+    seed_repos: [chatwoot/chatwoot, WhiskeySockets/Baileys]
+  web:
+    search_terms: ["astro", "react email", "auth library"]
+    seed_repos: [withastro/astro, resend/react-email, better-auth/better-auth]
+
+# Projects you work on. An issue in a library they use scores +2.
+our_projects: []
+
+# Repos never to touch, with the reason. The run adds repos that ban AI contributions.
+blocklist: []
