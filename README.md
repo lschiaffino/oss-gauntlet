@@ -1,0 +1,90 @@
+# oss-gauntlet
+
+A daily loop where an AI agent finds an open source issue people asked for, fixes it, and
+has to survive six gates before the pull request reaches a maintainer.
+
+It runs on [Claude Code](https://claude.com/claude-code). In its first month it opened
+11 pull requests and 10 were merged, none rejected. The write-up:
+[A month of open source with an AI loop](https://lauta.blog/blog/open-source-loop).
+
+## How a run works
+
+1. **Follow up.** `bin/oss sync` reads every open PR. Review comments or failing checks
+   come first: the agent makes the changes, reruns the gates and replies.
+2. **Find.** Search issues labeled `good first issue` or `help wanted` in the topics of
+   `interests.yaml`, plus its seed repos.
+3. **Filter.** Active repo, OSI license, nobody assigned, no linked PR, nobody claimed it,
+   no rule against AI contributions, not touched by us recently.
+4. **Score.** Clear spec, a maintainer who asked, a repo that merges outside PRs, stars.
+   Below 6 points the day is skipped. A skipped day beats a bad PR.
+5. **Build.** The failing test first, then the smallest fix that makes it pass.
+6. **The gauntlet.** Up to four rounds through six gates, or the work is dropped.
+7. **Ship.** `bin/oss ship` forks, pushes and opens the PR with the evidence attached.
+
+## The six gates
+
+| gate | passes when |
+|---|---|
+| Reproduce | the new test fails on the default branch and passes with the fix |
+| Suite | the test command CI runs is green |
+| Static | lint, types and format are clean, exactly as CI checks them |
+| Minimal | the diff holds only the files the fix needs |
+| Cold review | a fresh agent, given only the issue and the diff, would merge it as is |
+| Policy | the repo's contributing rules are met: commit style, changelog, docs, template |
+
+Every gate writes its evidence to `contributions/<id>/gauntlet.md`, and `bin/oss ship`
+refuses to publish a package without it.
+
+## Guard rails
+
+The limits live in [`template/RULES.md`](template/RULES.md) and in `bin/oss` itself:
+
+- at most 3 PRs waiting for review, and 1 per repo
+- a 21-day cooldown per repo
+- a blocklist for repos that don't want AI contributions, and for repos that closed one of ours
+- every PR says it was made with an AI agent and lists the commands it was tested with
+- forks are deleted once nothing of ours is open in that repo
+
+## Setup
+
+Needs Claude Code, the [GitHub CLI](https://cli.github.com) signed in, Python 3 and git.
+
+```sh
+git clone https://github.com/lschiaffino/oss-gauntlet ~/oss-gauntlet
+mkdir ~/gauntlet && cd ~/gauntlet
+cp ~/oss-gauntlet/template/RULES.md ~/oss-gauntlet/template/interests.yaml .
+mkdir bin && ln -s ~/oss-gauntlet/bin/oss bin/oss
+echo '{"entries": []}' > ledger.json
+ln -s ~/oss-gauntlet/skill/oss-gauntlet ~/.claude/skills/oss-gauntlet
+```
+
+Edit `interests.yaml` with your topics, then run it once by hand inside the home folder:
+
+```sh
+claude "/oss-gauntlet"
+```
+
+To run it every day, use `scheduled/run_daily.sh` with launchd
+(`scheduled/oss-gauntlet.plist.example`) or cron, with `OSS_HOME` set. To let the headless
+run publish, allow `Bash(bin/oss ship:*)` in your Claude Code permissions. Without it, the
+run leaves the package `ready` and writes the ship command in the report.
+
+Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_repo`.
+
+## The CLI
+
+```
+oss status              list contributions and the open-PR budget
+oss sync                refresh shipped PRs from GitHub, then clean up forks
+oss add <meta.json>     register a package that passed the gauntlet
+oss show <id>           print a package: commits, diff stat, gauntlet, PR body
+oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up)
+oss skip <id> "reason"  drop a package and record why
+oss cleanup             delete forks of repos where nothing of ours is still open
+```
+
+Tests: `python3 -m unittest discover -s tests`.
+
+## License
+
+MIT
