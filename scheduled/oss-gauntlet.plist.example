@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/oss-gauntlet.plist, replace the two paths, then:
+     launchctl load ~/Library/LaunchAgents/oss-gauntlet.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>oss-gauntlet</string>
+  <key>ProgramArguments</key>
+  <array><string>/path/to/oss-gauntlet/scheduled/run_daily.sh</string></array>
+  <key>EnvironmentVariables</key>
+  <dict><key>OSS_HOME</key><string>/path/to/your/gauntlet-home</string></dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+</dict>
+</plist>
