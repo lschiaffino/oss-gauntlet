@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""oss - the ledger and publishing helper for oss-gauntlet.
+
+  oss status              list contributions and the open-PR budget
+  oss sync                refresh shipped PRs from GitHub, then clean up forks
+  oss add <meta.json>     register a package that passed the gauntlet (status: ready)
+  oss show <id>           print a package: commits, diff stat, gauntlet, PR body
+  oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
+  oss skip <id> "reason"  drop a package and record why
+  oss cleanup             delete forks of repos where nothing of ours is still open
+
+Environment:
+  OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
+                 current directory if it holds ledger.json, else the parent of bin/.
+  OSS_GH_USER    the GitHub login that ships. Default: the login gh is signed in as.
+  OSS_MAX_OPEN   how many PRs may wait for review at once. Default: 3.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+
+def home():
+    if os.environ.get("OSS_HOME"):
+        return os.path.abspath(os.environ["OSS_HOME"])
+    if os.path.exists(os.path.join(os.getcwd(), "ledger.json")):
+        return os.getcwd()
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+HOME = home()
+LEDGER = os.path.join(HOME, "ledger.json")
+MAX_OPEN = int(os.environ.get("OSS_MAX_OPEN", "3"))
+ACTIVE = ("ready", "shipped", "followup-ready")
+_me = None
+
+
+def sh(cmd, cwd=None, check=True, capture=True):
+    r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=capture)
+    if check and r.returncode != 0:
+        sys.exit(f"failed: {' '.join(cmd)}\n{r.stderr if capture else ''}")
+    return r.stdout.strip() if capture else ""
+
+
+def me():
+    global _me
+    if _me is None:
+        _me = os.environ.get("OSS_GH_USER") or sh(["gh", "api", "user", "--jq", ".login"])
+    return _me
+
+
+def load():
+    if not os.path.exists(LEDGER):
+        return {"entries": []}
+    with open(LEDGER) as f:
+        return json.load(f)
+
+
+def save(led):
+    with open(LEDGER, "w") as f:
+        json.dump(led, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def find(led, cid):
+    for e in led["entries"]:
+        if e["id"] == cid:
+            return e
+    sys.exit(f"no entry {cid}")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def open_prs(led):
+    return [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("type") == "pr"]
+
+
+def cmd_status(led):
+    if not led["entries"]:
+        print("ledger is empty")
+    for e in led["entries"]:
+        print(f"{e['status']:15} {e['id']:45} {e.get('pr_url') or e.get('issue_url', '')}")
+    print(f"\nopen PRs: {len(open_prs(led))}/{MAX_OPEN}")
+
+
+def cmd_add(led, path):
+    with open(path) as f:
+        m = json.load(f)
+    missing = [k for k in ("id", "type", "repo") if k not in m]
+    if missing:
+        sys.exit(f"meta.json is missing {', '.join(missing)}")
+    if any(e["id"] == m["id"] for e in led["entries"]):
+        sys.exit(f"{m['id']} is already in the ledger")
+    m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))
+    led["entries"].append(m)
+    save(led)
+    print(f"registered {m['id']} (ready)")
+
+
+def cmd_show(led, cid):
+    e = find(led, cid)
+    d = os.path.join(HOME, e["dir"])
+    print(f"# {e['id']}  [{e['status']}]  {e.get('issue_url', '')}\n")
+    if e["type"] == "pr" and e.get("clone"):
+        clone = os.path.join(HOME, e["clone"])
+        print(sh(["git", "log", "--oneline", f"origin/{e['base']}..{e['branch']}"], cwd=clone))
+        print(sh(["git", "diff", "--stat", f"origin/{e['base']}...{e['branch']}"], cwd=clone), "\n")
+    for name in ("gauntlet.md", "pr.md", "comment.md", "followup.md"):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            with open(p) as f:
+                print(f"----- {name} -----\n{f.read()}\n")
+
+
+def my_fork(repo):
+    """The fork of repo (owner/name) that belongs to the shipping user, or None."""
+    r = subprocess.run(["gh", "api", f"repos/{repo}/forks", "--paginate", "--jq",
+                        f'.[] | select(.owner.login=="{me()}") | .full_name'], text=True, capture_output=True)
+    lines = r.stdout.strip().splitlines()
+    return lines[0] if r.returncode == 0 and lines else None
+
+
+def ensure_fork(e, clone):
+    sh(["gh", "repo", "fork", e["repo"], "--clone=false"], check=False)
+    fork = None
+    for _ in range(10):
+        fork = my_fork(e["repo"])
+        if fork:
+            break
+        time.sleep(3)
+    if not fork:
+        sys.exit("could not find the fork")
+    remotes = sh(["git", "remote"], cwd=clone).split()
+    url = f"https://github.com/{fork}.git"
+    if "fork" in remotes:
+        sh(["git", "remote", "set-url", "fork", url], cwd=clone)
+    else:
+        sh(["git", "remote", "add", "fork", url], cwd=clone)
+    return fork
+
+
+def confirm(msg, yes):
+    if yes:
+        return
+    if input(f"{msg} [y/N] ").strip().lower() != "y":
+        sys.exit("cancelled")
+
+
+def cmd_ship(led, cid, yes):
+    e = find(led, cid)
+    d = os.path.join(HOME, e["dir"])
+    clone = os.path.join(HOME, e["clone"]) if e.get("clone") else None
+    if e["status"] not in ("ready", "followup-ready"):
+        sys.exit(f"{cid} is '{e['status']}', nothing to publish")
+    if not os.path.exists(os.path.join(d, "gauntlet.md")):
+        sys.exit("gauntlet.md is missing: nothing ships without the gate evidence")
+    if e["status"] == "ready" and e["type"] == "pr":
+        if len(open_prs(led)) >= MAX_OPEN:
+            sys.exit(f"{MAX_OPEN} PRs are already waiting for review; wait before opening another")
+        same = [x for x in open_prs(led) if x["repo"] == e["repo"]]
+        if same:
+            sys.exit(f"a PR is already open in {e['repo']}: {same[0].get('pr_url')}")
+    if e.get("needs_cla"):
+        print("NOTE: this repo asks for a CLA. Sign it on the PR.")
+    cmd_show(led, cid)
+
+    if e["status"] == "followup-ready":
+        confirm(f"Push the changes and reply on {e['pr_url']}?", yes)
+        sh(["git", "push", "fork", e["branch"]], cwd=clone, capture=False)
+        sh(["gh", "pr", "comment", e["pr_url"], "--body-file", os.path.join(d, "followup.md")])
+        os.rename(os.path.join(d, "followup.md"), os.path.join(d, f"followup-{int(time.time())}.md"))
+        e.update(status="shipped", last_push=now())
+    elif e["type"] == "comment":
+        confirm(f"Post the proposal on {e['issue_url']}?", yes)
+        url = sh(["gh", "issue", "comment", str(e["issue"]), "-R", e["repo"], "--body-file", os.path.join(d, "comment.md")])
+        e.update(status="commented", comment_url=url, shipped_at=now())
+    else:
+        confirm(f"Fork, push '{e['branch']}' and open a PR on {e['repo']}?", yes)
+        fork = ensure_fork(e, clone)
+        sh(["git", "push", "-u", "fork", e["branch"]], cwd=clone, capture=False)
+        url = sh(["gh", "pr", "create", "-R", e["repo"], "--head", f"{fork.split('/')[0]}:{e['branch']}",
+                  "--base", e["base"], "--title", e["title"], "--body-file", os.path.join(d, "pr.md")])
+        e.update(status="shipped", pr_url=url, shipped_at=now(), last_push=now())
+    save(led)
+    print(f"\ndone: {e.get('pr_url') or e.get('comment_url')}")
+
+
+def cmd_sync(led):
+    for e in led["entries"]:
+        if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
+            continue
+        r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
+                            "state,mergedAt,reviewDecision,comments,reviews,statusCheckRollup"],
+                           text=True, capture_output=True)
+        if r.returncode != 0:
+            print(f"could not read {e['pr_url']}")
+            continue
+        pr = json.loads(r.stdout)
+        if pr["state"] == "MERGED":
+            e["status"] = "merged"
+        elif pr["state"] == "CLOSED":
+            e["status"] = "closed"
+        else:
+            since = e.get("last_push", e.get("shipped_at", ""))
+            new = [c for c in pr["comments"] + pr["reviews"]
+                   if (c.get("author") or {}).get("login") != me()
+                   and (c.get("createdAt") or c.get("submittedAt") or "") > since]
+            failing = [c.get("name") for c in (pr.get("statusCheckRollup") or [])
+                       if c.get("conclusion") in ("FAILURE", "TIMED_OUT")]
+            e["needs_followup"] = bool(new or failing or pr.get("reviewDecision") == "CHANGES_REQUESTED")
+            e["failing_checks"] = failing
+        e["synced_at"] = now()
+        flag = " <- needs follow-up" if e.get("needs_followup") and e["status"] == "shipped" else ""
+        print(f"{e['status']:10} {e['pr_url']}{flag}")
+    save(led)
+
+
+def cmd_cleanup(led):
+    """Delete a fork once nothing of ours is still in flight in its repo.
+
+    Only when every ledger entry for the repo is finished, the fork really is a fork of
+    that repo, and no PR by the shipping user is still open upstream.
+    """
+    repos = sorted({e["repo"] for e in led["entries"] if e.get("pr_url")})
+    for repo in repos:
+        mine = [e for e in led["entries"] if e["repo"] == repo]
+        shipped = [e for e in mine if e.get("pr_url")]
+        if any(e.get("status") in ACTIVE for e in mine) or all(e.get("fork_deleted") for e in shipped):
+            continue
+        fork = my_fork(repo)
+        if not fork:
+            for e in shipped:
+                e["fork_deleted"] = True
+            continue
+        info = subprocess.run(["gh", "api", f"repos/{fork}", "--jq", "[.fork, .parent.full_name] | @tsv"],
+                              text=True, capture_output=True).stdout.strip().split("\t")
+        if info != ["true", repo]:
+            print(f"skipping {fork}: not a fork of {repo}")
+            continue
+        still_open = subprocess.run(["gh", "pr", "list", "-R", repo, "--author", me(), "--state", "open",
+                                     "--json", "number", "--jq", "length"], text=True, capture_output=True).stdout.strip()
+        if still_open != "0":
+            print(f"skipping {fork}: PRs still open in {repo}")
+            continue
+        r = subprocess.run(["gh", "repo", "delete", fork, "--yes"], text=True, capture_output=True)
+        if r.returncode != 0:
+            print(f"could not delete {fork}: {r.stderr.strip()}")
+            if "delete_repo" in r.stderr:
+                print("missing scope: gh auth refresh -h github.com -s delete_repo")
+                break
+            continue
+        for e in shipped:
+            e["fork_deleted"] = True
+        print(f"deleted fork {fork}")
+    save(led)
+
+
+def cmd_skip(led, cid, reason):
+    e = find(led, cid)
+    e.update(status="skipped", skip_reason=reason, skipped_at=now())
+    save(led)
+    print(f"{cid} skipped")
+
+
+def main(argv):
+    a = argv[1:]
+    if not a:
+        sys.exit(__doc__)
+    led = load()
+    c = a[0]
+    if c == "status":
+        cmd_status(led)
+    elif c == "sync":
+        cmd_sync(led)
+        cmd_cleanup(led)
+    elif c == "cleanup":
+        cmd_cleanup(led)
+    elif c == "add" and len(a) > 1:
+        cmd_add(led, a[1])
+    elif c == "show" and len(a) > 1:
+        cmd_show(led, a[1])
+    elif c == "ship" and len(a) > 1:
+        cmd_ship(led, a[1], "--yes" in a)
+    elif c == "skip" and len(a) > 2:
+        cmd_skip(led, a[1], a[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)
