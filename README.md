@@ -88,6 +88,7 @@ oss cleanup             delete forks of repos where nothing of ours is still ope
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
 oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
 oss policy <o/r>        flag AI restrictions, co-author trailer bans, claim-first, CLA, DCO
+oss search [topic]...   label searches of the interests.yaml topics, filtered by the repo rules
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in
@@ -104,6 +105,13 @@ never count.
 of conduct and the README, plus the org defaults in `<owner>/.github`, in one query. It prints
 every line that looks like a ban on AI or on `Co-Authored-By` trailers, a claim-first rule, a
 CLA or a DCO, with file and line. It is a pointer to what to read, not a verdict.
+
+`oss search` runs `good first issue` and `help wanted` searches for every `search_terms`
+entry and every `seed_repos` repo of the topics in `interests.yaml` (all of them, or the ones
+named), only issues updated in the last 14 days (`--days N`). It drops repos in the blocklist,
+repos where we already have a package open, repos in cooldown and repos that fail the `oss repos`
+rules, and prints the rest by stars. It waits `OSS_SEARCH_PAUSE` seconds (2.1) between search
+calls so a full sweep stays under GitHub's 30 searches a minute.
 
 `oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
 `branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.

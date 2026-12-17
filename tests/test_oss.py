@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -438,6 +439,112 @@ class Cleanup(OssTest):
                             "fork_deleted": True}])
         self.oss("cleanup")
         self.assertEqual(self.gh_calls(), [])
+
+
+INTERESTS = """\
+github_user: me
+
+topics:
+  chat:
+    why: we know chat.
+    search_terms: [whatsapp, "live-chat"]
+    seed_repos: [seed/one]   # the main one
+  games:
+    search_terms: [pixel-art]
+    seed_repos: []
+
+blocklist:
+  - repo: bad/repo
+    reason: no AI
+"""
+
+
+def found(repo, number, title="Bug", days=1, comments=0):
+    upd = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"repository": {"nameWithOwner": repo}, "number": number, "title": title, "updatedAt": upd,
+            "commentsCount": comments, "url": f"https://github.com/{repo}/issues/{number}"}
+
+
+def listed(repo, number, title="Seed bug"):
+    return {"number": number, "title": title, "updatedAt": "2026-12-01T00:00:00Z",
+            "url": f"https://github.com/{repo}/issues/{number}", "comments": [{}, {}]}
+
+
+class Search(OssTest):
+    def setUp(self):
+        super().setUp()
+        self.env["OSS_SEARCH_PAUSE"] = "0"
+        with open(os.path.join(self.home, "interests.yaml"), "w") as f:
+            f.write(INTERESTS)
+
+    def test_runs_every_term_and_seed_repo_with_both_labels_and_dedupes(self):
+        self.rules([
+            ["search issues", json.dumps([found("a/b", 1), found("a/b", 2), found("bad/repo", 3)]), 0],
+            ["issue list -R seed/one", json.dumps([listed("seed/one", 9)]), 0],
+            ["api graphql", repo_answer(repo("a/b", stars=900), repo("seed/one", stars=5000)), 0],
+        ])
+        r = self.oss("search")
+        calls = self.gh_calls()
+        searches = [c for c in calls if c.startswith("search issues")]
+        self.assertEqual(len(searches), 6)  # 3 terms x 2 labels
+        self.assertEqual(len([c for c in calls if c.startswith("issue list")]), 2)
+        self.assertTrue(any("--label good first issue" in c and "whatsapp in:title,body" in c for c in searches))
+        self.assertTrue(any("--label help wanted" in c and "live-chat in:title,body" in c for c in searches))
+        lines = [l for l in r.stdout.splitlines() if "#" in l]
+        self.assertEqual([l.split()[1] for l in lines], ["seed/one#9", "a/b#2", "a/b#1"])
+        self.assertIn("2c", lines[0])
+        self.assertIn("3 issues in 2 repos", r.stdout)
+        self.assertIn("dropped 1: blocklisted", r.stdout)
+        self.assertNotIn("bad/repo", calls[-1])  # blocklisted repos are not even looked up
+
+    def test_a_single_topic(self):
+        self.rules([["search issues", "[]", 0]])
+        r = self.oss("search", "games")
+        self.assertEqual(len(self.gh_calls()), 2)
+        self.assertIn("0 issues in 0 repos", r.stdout)
+
+    def test_drops_repos_with_an_open_package_in_cooldown_or_failing_the_rules(self):
+        recent = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+        self.write_ledger([
+            {"id": "x", "type": "pr", "repo": "open/one", "status": "shipped", "shipped_at": recent},
+            {"id": "y", "type": "pr", "repo": "cool/one", "status": "closed", "shipped_at": recent},
+        ])
+        self.rules([
+            ["search issues", json.dumps([found("open/one", 1), found("cool/one", 2), found("old/one", 3),
+                                          found("ok/one", 4)]), 0],
+            ["issue list", "[]", 0],
+            ["api graphql", repo_answer(repo("ok/one"), repo("old/one", days=90)), 0],
+        ])
+        r = self.oss("search", "games")
+        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["ok/one#4"])
+        self.assertIn("dropped 1: we have a package open there", r.stdout)
+        self.assertIn("dropped 1: cooldown", r.stdout)
+        self.assertIn("dropped 1: no push in 30d", r.stdout)
+
+    def test_days_sets_the_updated_filter(self):
+        self.rules([["search issues", "[]", 0]])
+        self.oss("search", "games", "--days", "3")
+        since = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
+        self.assertIn(f"--updated >={since}", self.gh_calls()[0])
+
+    def test_a_failing_search_warns_and_goes_on(self):
+        self.rules([["search issues --state open --no-assignee --label good", "rate limited", 1],
+                    ["search issues", json.dumps([found("ok/one", 4)]), 0],
+                    ["api graphql", repo_answer(repo("ok/one")), 0]])
+        r = self.oss("search", "games")
+        self.assertIn("warning", r.stderr)
+        self.assertIn("ok/one#4", r.stdout)
+
+    def test_pauses_between_search_api_calls_but_not_before_the_first(self):
+        self.env["OSS_SEARCH_PAUSE"] = "0.4"
+        self.rules([["search issues", "[]", 0]])
+        t0 = time.monotonic()
+        self.oss("search", "games")  # 2 search calls -> one pause
+        self.assertGreaterEqual(time.monotonic() - t0, 0.4)
+
+    def test_unknown_topic_lists_the_known_ones(self):
+        r = self.oss("search", "nope", ok=False)
+        self.assertIn("unknown topic: nope (topics: chat, games)", r.stderr)
 
 
 if __name__ == "__main__":

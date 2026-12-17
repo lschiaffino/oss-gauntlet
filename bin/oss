@@ -13,6 +13,11 @@
                           flagged against the repo rules (- reads more names from stdin)
   oss issue <o/r#N>       is the issue free? assignees, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take) in the last 30 days
+  oss search [topic]... [--days N]
+                          run the `good first issue` / `help wanted` searches of every topic in
+                          interests.yaml (terms and seed repos), drop repos that fail the repo
+                          rules, the blocklist, the 1-open-PR rule or the cooldown, and print
+                          the deduplicated issues updated in the last N days (default 14)
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README (and the org's .github) and flag AI restrictions,
                           bans on co-author trailers, claim-first rules, CLA and DCO
@@ -25,6 +30,7 @@ Environment:
   OSS_COOLDOWN_DAYS  days to wait before another PR in a repo where our last PR was not
                  merged. Default: 21.
   OSS_MIN_STARS / OSS_MAX_STARS  the star range `repos` accepts. Default: 200 / 60000.
+  OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
 """
 import json
 import os
@@ -506,6 +512,142 @@ def cmd_repos(args):
     print(f"\n{ok}/{len(rows)} repos pass the repo rules")
 
 
+SEARCH_LABELS = ("good first issue", "help wanted")
+SEARCH_LIMIT = 30
+SEARCH_PAUSE = float(os.environ.get("OSS_SEARCH_PAUSE", "2.1"))  # the search API allows 30 calls a minute
+
+
+def flow_list(val):
+    """['a', 'b'] from a YAML flow list like `[a, "b"]`."""
+    val = val.strip()
+    if not (val.startswith("[") and val.endswith("]")):
+        return []
+    return [x.strip().strip("\"'") for x in val[1:-1].split(",") if x.strip()]
+
+
+def topics():
+    """{topic: {"search_terms": [...], "seed_repos": [...]}} from interests.yaml (or interests.json)."""
+    jpath = os.path.join(HOME, "interests.json")
+    if os.path.exists(jpath):
+        with open(jpath) as f:
+            return {k: {"search_terms": v.get("search_terms") or [], "seed_repos": v.get("seed_repos") or []}
+                    for k, v in (json.load(f).get("topics") or {}).items()}
+    ypath = os.path.join(HOME, "interests.yaml")
+    if not os.path.exists(ypath):
+        return {}
+    out, inside, cur, depth = {}, False, None, None
+    with open(ypath) as f:
+        for raw in f:
+            line = raw.split(" #", 1)[0].rstrip()
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line[0].isspace():
+                inside = line.startswith("topics:")
+                continue
+            if not inside:
+                continue
+            indent = len(line) - len(line.lstrip())
+            key, _, val = line.strip().partition(":")
+            if depth is None or indent <= depth:
+                depth, cur = indent, key.strip()
+                out[cur] = {"search_terms": [], "seed_repos": []}
+            elif key.strip() in ("search_terms", "seed_repos"):
+                out[cur][key.strip()] = flow_list(val)
+    return out
+
+
+def gh_json(cmd):
+    """Parsed JSON output of a gh command, or [] (with a warning) when it fails."""
+    r = subprocess.run(cmd, text=True, capture_output=True)
+    if r.returncode == 0:
+        try:
+            return json.loads(r.stdout or "[]")
+        except ValueError:
+            pass
+    print(f"warning: {' '.join(cmd[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}", file=sys.stderr)
+    return []
+
+
+def search_issues(selected, since):
+    """{url: issue} for the label searches of the selected topics, deduplicated by URL."""
+    found, searched = {}, 0
+    for t in selected.values():
+        for term in t["search_terms"]:
+            for label in SEARCH_LABELS:
+                if searched:
+                    time.sleep(SEARCH_PAUSE)
+                searched += 1
+                res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
+                               "--updated", f">={since}", "--sort", "updated", "--limit", str(SEARCH_LIMIT),
+                               "--json", "repository,number,title,updatedAt,commentsCount,url",
+                               "--", f"{term} in:title,body"]) or []
+                for i in res:
+                    found.setdefault(i["url"], {"repo": i["repository"]["nameWithOwner"], "number": i["number"],
+                                                "title": i["title"], "updatedAt": i["updatedAt"],
+                                                "comments": i.get("commentsCount", 0), "url": i["url"]})
+        for seed in t["seed_repos"]:
+            for label in SEARCH_LABELS:
+                res = gh_json(["gh", "issue", "list", "-R", seed, "--state", "open", "--label", label,
+                               "--search", f"no:assignee updated:>={since}", "--limit", str(SEARCH_LIMIT),
+                               "--json", "number,title,updatedAt,url,comments"]) or []
+                for i in res:
+                    found.setdefault(i["url"], {"repo": seed, "number": i["number"], "title": i["title"],
+                                                "updatedAt": i["updatedAt"], "comments": len(i.get("comments") or []),
+                                                "url": i["url"]})
+    return found
+
+
+def cmd_search(led, args):
+    days = 14
+    if "--days" in args:
+        i = args.index("--days")
+        try:
+            days = int(args[i + 1])
+        except (IndexError, ValueError):
+            sys.exit("usage: oss search [topic]... [--days N]")
+        args = args[:i] + args[i + 2:]
+    every = topics()
+    if not every:
+        sys.exit("no topics in interests.yaml")
+    unknown = [a for a in args if a not in every]
+    if unknown:
+        sys.exit(f"unknown topic: {', '.join(unknown)} (topics: {', '.join(every)})")
+    selected = {k: every[k] for k in (args or every)}
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    found = search_issues(selected, since)
+
+    blocked = {r.lower() for r in blocklist()}
+    active = {e["repo"].lower() for e in led["entries"] if e.get("status") in ACTIVE and e.get("repo")}
+    repos = sorted({i["repo"] for i in found.values()}, key=str.lower)
+    dropped = {}
+    for r in repos:
+        if r.lower() in blocked:
+            dropped[r] = "blocklisted"
+        elif r.lower() in active:
+            dropped[r] = "we have a package open there"
+        elif cooldown_until(led, r):
+            dropped[r] = "cooldown"
+    meta = fetch_repos([r for r in repos if r not in dropped]) if len(dropped) < len(repos) else {}
+    for r, m in meta.items():
+        flags = repo_flags(m, blocked) if m else ["not found"]
+        if flags:
+            dropped[r] = ", ".join(flags)
+    stars = {r: m["stargazerCount"] for r, m in meta.items() if m}
+    rows = sorted((i for i in found.values() if i["repo"] not in dropped),
+                  key=lambda i: (-stars.get(i["repo"], 0), i["repo"].lower(), -i["number"]))
+    for i in rows:
+        print(f"{stars.get(i['repo'], 0):>6}  {i['repo']}#{i['number']}  {i['updatedAt'][:10]}  "
+              f"{i['comments']}c  {i['title'][:80]}")
+    kept = len({i["repo"] for i in rows})
+    print(f"\n{len(rows)} issues in {kept} repos ({len(found)} found in {len(repos)} repos, "
+          f"{len(dropped)} repos dropped, topics: {', '.join(selected)}, updated since {since})")
+    reasons = {}
+    for why in dropped.values():
+        reasons[why] = reasons.get(why, 0) + 1
+    for why, n in sorted(reasons.items(), key=lambda x: -x[1]):
+        print(f"  dropped {n}: {why}")
+
+
 ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
@@ -692,6 +834,8 @@ def main(argv):
         cmd_repos(a[1:])
     elif c == "issue" and len(a) > 1:
         cmd_issue(a[1])
+    elif c == "search":
+        cmd_search(led, a[1:])
     elif c == "policy" and len(a) > 1:
         cmd_policy(a[1])
     elif c == "skip" and len(a) > 2:
