@@ -4,7 +4,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 
 ## Guard rails in code, not only in the prompt
 
-- [ ] `oss ship` enforces the per-repo cooldown (21 days, configurable with `OSS_COOLDOWN_DAYS`), lifted when our last PR there was merged
+- [x] `oss ship` enforces the per-repo cooldown (21 days, configurable with `OSS_COOLDOWN_DAYS`), lifted when our last PR there was merged
 - [ ] `oss ship` refuses a repo listed in `blocklist` (read `interests.yaml` without a YAML dependency, or accept `interests.json`)
 - [ ] `oss sync` rechecks `ready` packages: issue closed, assigned or with a linked PR → `skipped` with the reason
 - [ ] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)

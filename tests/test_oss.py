@@ -6,6 +6,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OSS = os.path.join(ROOT, "bin", "oss")
@@ -42,7 +43,8 @@ class OssTest(unittest.TestCase):
         self.rules_path = os.path.join(self.home, "rules.json")
         self.log_path = os.path.join(self.home, "gh.log")
         self.rules([])
-        self.env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], OSS_HOME=self.home,
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith("OSS_")}
+        self.env = dict(inherited, PATH=bindir + os.pathsep + os.environ["PATH"], OSS_HOME=self.home,
                         OSS_GH_USER="me", FAKE_GH_RULES=self.rules_path, FAKE_GH_LOG=self.log_path)
 
     def tearDown(self):
@@ -58,8 +60,9 @@ class OssTest(unittest.TestCase):
         with open(self.log_path) as f:
             return f.read().splitlines()
 
-    def oss(self, *args, ok=True):
-        r = subprocess.run([sys.executable, OSS, *args], env=self.env, text=True, capture_output=True)
+    def oss(self, *args, ok=True, answer=None):
+        r = subprocess.run([sys.executable, OSS, *args], env=self.env, text=True, capture_output=True,
+                           input=answer)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r
@@ -136,6 +139,37 @@ class ShipGuards(OssTest):
         self.oss("add", self.package("a"))
         r = self.oss("ship", "a", "--yes", ok=False)
         self.assertIn("a PR is already open in o/r: old", r.stderr)
+
+    def test_ship_refuses_a_repo_in_cooldown_after_an_unmerged_pr(self):
+        recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(timespec="seconds")
+        self.write_ledger([{"id": "x", "type": "pr", "repo": "o/r", "status": "closed", "pr_url": "old",
+                            "shipped_at": recent}])
+        self.oss("add", self.package("a"))
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("o/r is in cooldown until", r.stderr)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_cooldown_is_lifted_when_the_last_pr_was_merged(self):
+        recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(timespec="seconds")
+        older = (datetime.now(timezone.utc) - timedelta(days=9)).isoformat(timespec="seconds")
+        self.write_ledger([{"id": "x", "type": "pr", "repo": "o/r", "status": "closed", "pr_url": "u1",
+                            "shipped_at": older},
+                           {"id": "y", "type": "pr", "repo": "o/r", "status": "merged", "pr_url": "u2",
+                            "shipped_at": recent}])
+        self.oss("add", self.package("a"))
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertNotIn("cooldown", r.stderr)
+        self.assertIn("cancelled", r.stderr)
+
+    def test_cooldown_ends_after_the_configured_days(self):
+        old = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(timespec="seconds")
+        self.write_ledger([{"id": "x", "type": "pr", "repo": "o/r", "status": "closed", "pr_url": "u",
+                            "shipped_at": old}])
+        self.oss("add", self.package("a"))
+        self.env["OSS_COOLDOWN_DAYS"] = "4"
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertNotIn("cooldown", r.stderr)
+        self.assertIn("cancelled", r.stderr)
 
     def test_ship_refuses_a_package_that_is_not_ready(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "dir": "x"}])

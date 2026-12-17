@@ -14,13 +14,15 @@ Environment:
                  current directory if it holds ledger.json, else the parent of bin/.
   OSS_GH_USER    the GitHub login that ships. Default: the login gh is signed in as.
   OSS_MAX_OPEN   how many PRs may wait for review at once. Default: 3.
+  OSS_COOLDOWN_DAYS  days to wait before another PR in a repo where our last PR was not
+                 merged. Default: 21.
 """
 import json
 import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def home():
@@ -34,6 +36,7 @@ def home():
 HOME = home()
 LEDGER = os.path.join(HOME, "ledger.json")
 MAX_OPEN = int(os.environ.get("OSS_MAX_OPEN", "3"))
+COOLDOWN_DAYS = int(os.environ.get("OSS_COOLDOWN_DAYS", "21"))
 ACTIVE = ("ready", "shipped", "followup-ready")
 _me = None
 
@@ -78,6 +81,21 @@ def now():
 
 def open_prs(led):
     return [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("type") == "pr"]
+
+
+def cooldown_until(led, repo):
+    """When we may open the next PR in repo, or None if nothing holds us back.
+
+    The cooldown starts at our last PR there and is lifted once that PR was merged.
+    """
+    prs = [e for e in led["entries"] if e.get("repo") == repo and e.get("type") == "pr" and e.get("shipped_at")]
+    if not prs:
+        return None
+    last = max(prs, key=lambda e: datetime.fromisoformat(e["shipped_at"].replace("Z", "+00:00")))
+    if last.get("status") == "merged":
+        return None
+    until = datetime.fromisoformat(last["shipped_at"].replace("Z", "+00:00")) + timedelta(days=COOLDOWN_DAYS)
+    return until if until > datetime.now(timezone.utc) else None
 
 
 def cmd_status(led):
@@ -165,6 +183,9 @@ def cmd_ship(led, cid, yes):
         same = [x for x in open_prs(led) if x["repo"] == e["repo"]]
         if same:
             sys.exit(f"a PR is already open in {e['repo']}: {same[0].get('pr_url')}")
+        until = cooldown_until(led, e["repo"])
+        if until:
+            sys.exit(f"{e['repo']} is in cooldown until {until.date()}: our last PR there was not merged")
     if e.get("needs_cla"):
         print("NOTE: this repo asks for a CLA. Sign it on the PR.")
     cmd_show(led, cid)
