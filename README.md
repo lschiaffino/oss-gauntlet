@@ -9,7 +9,8 @@ It runs on [Claude Code](https://claude.com/claude-code). In its first month it 
 
 ## How a run works
 
-1. **Follow up.** `bin/oss sync` reads every open PR. Review comments or failing checks
+1. **Follow up.** `bin/oss sync` reads every open PR, and skips `ready` packages whose issue
+   was closed, assigned or got a linked PR meanwhile. Review comments or failing checks
    come first: the agent makes the changes, reruns the gates and replies.
 2. **Find.** Search issues labeled `good first issue` or `help wanted` in the topics of
    `interests.yaml`, plus its seed repos.
@@ -75,7 +76,8 @@ Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_re
 
 ```
 oss status              list contributions and the open-PR budget
-oss sync                refresh shipped PRs from GitHub, then clean up forks
+oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
+                        then clean up forks
 oss add <meta.json>     register a package that passed the gauntlet
 oss show <id>           print a package: commits, diff stat, gauntlet, PR body
 oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up)

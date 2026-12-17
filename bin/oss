@@ -2,7 +2,8 @@
 """oss - the ledger and publishing helper for oss-gauntlet.
 
   oss status              list contributions and the open-PR budget
-  oss sync                refresh shipped PRs from GitHub, then clean up forks
+  oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
+                          then clean up forks
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
@@ -19,6 +20,7 @@ Environment:
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -48,10 +50,11 @@ def sh(cmd, cwd=None, check=True, capture=True):
     return r.stdout.strip() if capture else ""
 
 
-def me():
+def me(check=True):
+    """The GitHub login that ships. With check=False, None when gh can't tell."""
     global _me
     if _me is None:
-        _me = os.environ.get("OSS_GH_USER") or sh(["gh", "api", "user", "--jq", ".login"])
+        _me = os.environ.get("OSS_GH_USER") or sh(["gh", "api", "user", "--jq", ".login"], check=check) or None
     return _me
 
 
@@ -120,6 +123,63 @@ def blocklist():
             elif key.strip() == "reason" and cur:
                 out[cur] = val
     return out
+
+
+ISSUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      state
+      assignees(first: 20) { nodes { login } }
+      closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
+        nodes { url state author { login } }
+      }
+      timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 100) {
+        nodes { ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state author { login } } } } }
+      }
+    }
+  }
+}"""
+
+
+def issue_number(e):
+    if e.get("issue"):
+        return int(e["issue"])
+    m = re.search(r"/issues/(\d+)", e.get("issue_url") or "")
+    return int(m.group(1)) if m else None
+
+
+def issue_blocker(e):
+    """Why the issue of e is no longer ours to take, or None.
+
+    Returns ("error", message) when GitHub could not be read, so callers can fail safe;
+    otherwise (None, reason) with reason None when the issue is still open, unassigned and
+    has no open linked PR by someone else. Our own PRs never count as blockers.
+    """
+    number = issue_number(e)
+    if not number or "/" not in e.get("repo", ""):
+        return None, None
+    owner, name = e["repo"].split("/", 1)
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}",
+                        "-F", f"number={number}", "-f", f"query={ISSUE_QUERY}"], text=True, capture_output=True)
+    try:
+        issue = json.loads(r.stdout)["data"]["repository"]["issue"] if r.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        issue = None
+    if not issue:
+        return "error", f"could not read {e['repo']}#{number}"
+    login = (me(check=False) or "").lower()
+    if issue.get("state") != "OPEN":
+        return None, f"issue {e['repo']}#{number} is closed"
+    others = [a["login"] for a in issue["assignees"]["nodes"] if (a.get("login") or "").lower() != login]
+    if others:
+        return None, f"issue {e['repo']}#{number} is assigned to {', '.join(others)}"
+    prs = list(issue["closedByPullRequestsReferences"]["nodes"])
+    prs += [n["source"] for n in issue["timelineItems"]["nodes"] if n and n.get("willCloseTarget") and n.get("source")]
+    for pr in prs:
+        author = ((pr.get("author") or {}).get("login") or "").lower()
+        if pr.get("state") == "OPEN" and pr.get("url") != e.get("pr_url") and (not login or author != login):
+            return None, f"issue {e['repo']}#{number} has a linked PR: {pr['url']}"
+    return None, None
 
 
 def cooldown_until(led, repo):
@@ -253,7 +313,21 @@ def cmd_ship(led, cid, yes):
     print(f"\ndone: {e.get('pr_url') or e.get('comment_url')}")
 
 
+def recheck_ready(led):
+    """Skip ready packages whose issue was closed, assigned or got a linked PR meanwhile."""
+    for e in led["entries"]:
+        if e.get("status") != "ready":
+            continue
+        err, reason = issue_blocker(e)
+        if err:
+            print(f"{reason}; {e['id']} stays ready")
+        elif reason:
+            e.update(status="skipped", skip_reason=f"recheck: {reason}", skipped_at=now())
+            print(f"skipped    {e['id']}: {reason}")
+
+
 def cmd_sync(led):
+    recheck_ready(led)
     for e in led["entries"]:
         if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
             continue

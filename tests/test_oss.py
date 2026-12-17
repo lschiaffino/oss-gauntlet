@@ -30,6 +30,18 @@ FAKE_GH = textwrap.dedent("""\
 """)
 
 
+def issue(state="OPEN", assignees=(), linked=(), referenced=()):
+    """A GraphQL answer for the issue recheck. linked/referenced are (url, state, author) tuples."""
+    pr = lambda u, st, a: {"url": u, "state": st, "author": {"login": a}}
+    return json.dumps({"data": {"repository": {"issue": {
+        "state": state,
+        "assignees": {"nodes": [{"login": a} for a in assignees]},
+        "closedByPullRequestsReferences": {"nodes": [pr(*x) for x in linked]},
+        "timelineItems": {"nodes": [{"willCloseTarget": True, "source": pr(*x)} for x in referenced]
+                          + [{"willCloseTarget": False, "source": pr("mention", "OPEN", "x")}]},
+    }}}})
+
+
 class OssTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -265,6 +277,61 @@ class Sync(OssTest):
         self.oss("sync")
         e = self.ledger()["entries"][0]
         self.assertEqual((e["needs_followup"], e["failing_checks"]), (True, ["test"]))
+
+
+class SyncRecheck(OssTest):
+    def ready(self, cid, number, **kw):
+        return {"id": cid, "type": "pr", "repo": "o/r", "status": "ready", "issue": number,
+                "issue_url": f"https://github.com/o/r/issues/{number}", **kw}
+
+    def test_sync_skips_ready_packages_whose_issue_was_taken(self):
+        self.write_ledger([self.ready("closed", 1), self.ready("assigned", 2), self.ready("linked", 3),
+                           self.ready("referenced", 4), self.ready("free", 5)])
+        self.rules([["api graphql -F owner=o -F name=r -F number=1 ", issue(state="CLOSED"), 0],
+                    ["api graphql -F owner=o -F name=r -F number=2 ", issue(assignees=["someone"]), 0],
+                    ["api graphql -F owner=o -F name=r -F number=3 ",
+                     issue(linked=[("https://github.com/o/r/pull/9", "OPEN", "someone")]), 0],
+                    ["api graphql -F owner=o -F name=r -F number=4 ",
+                     issue(referenced=[("https://github.com/o/r/pull/8", "OPEN", "someone")]), 0],
+                    ["api graphql -F owner=o -F name=r -F number=5 ", issue(), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("skipped    closed: issue o/r#1 is closed", out)
+        entries = {e["id"]: e for e in self.ledger()["entries"]}
+        self.assertEqual({k: e["status"] for k, e in entries.items()},
+                         {"closed": "skipped", "assigned": "skipped", "linked": "skipped",
+                          "referenced": "skipped", "free": "ready"})
+        self.assertEqual(entries["assigned"]["skip_reason"], "recheck: issue o/r#2 is assigned to someone")
+        self.assertEqual(entries["linked"]["skip_reason"],
+                         "recheck: issue o/r#3 has a linked PR: https://github.com/o/r/pull/9")
+        self.assertIn("skipped_at", entries["referenced"])
+
+    def test_sync_ignores_our_own_prs_and_closed_prs(self):
+        self.write_ledger([self.ready("a", 1)])
+        self.rules([["api graphql", issue(assignees=["Me"], linked=[("https://github.com/o/r/pull/9", "OPEN", "me")],
+                                          referenced=[("https://github.com/o/r/pull/8", "CLOSED", "x")]), 0]])
+        self.oss("sync")
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+
+    def test_sync_keeps_the_package_ready_when_github_fails(self):
+        self.write_ledger([self.ready("a", 1), self.ready("b", 2)])
+        self.rules([["api graphql -F owner=o -F name=r -F number=1 ", "HTTP 502", 1],
+                    ["api graphql -F owner=o -F name=r -F number=2 ", "not json", 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("could not read o/r#1; a stays ready", out)
+        self.assertEqual([e["status"] for e in self.ledger()["entries"]], ["ready", "ready"])
+
+    def test_sync_reads_the_issue_number_from_the_url(self):
+        self.write_ledger([{"id": "a", "type": "comment", "repo": "o/r", "status": "ready",
+                            "issue_url": "https://github.com/o/r/issues/12"}])
+        self.rules([["api graphql -F owner=o -F name=r -F number=12 ", issue(state="CLOSED"), 0]])
+        self.oss("sync")
+        self.assertEqual(self.ledger()["entries"][0]["status"], "skipped")
+
+    def test_sync_does_not_recheck_shipped_packages(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "issue": 1, "pr_url": "A",
+                            "fork_deleted": True}])
+        self.oss("sync")
+        self.assertFalse(any(c.startswith("api graphql") for c in self.gh_calls()))
 
 
 class Cleanup(OssTest):
