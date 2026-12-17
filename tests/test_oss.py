@@ -140,6 +140,51 @@ class ShipGuards(OssTest):
         r = self.oss("ship", "a", "--yes", ok=False)
         self.assertIn("a PR is already open in o/r: old", r.stderr)
 
+    def write_interests(self, text):
+        with open(os.path.join(self.home, "interests.yaml"), "w") as f:
+            f.write(textwrap.dedent(text))
+
+    def test_ship_refuses_a_blocklisted_repo(self):
+        self.write_interests("""\
+            topics:
+              x:
+                seed_repos: [o/r]
+            blocklist:
+              - repo: other/one
+                since: 2026-01-01
+                reason: bans the "good first issue" label for agents
+              - repo: O/R   # case differs on purpose
+                since: 2026-01-02
+                reason: "AI policy: no agents"
+            languages_preferred: [Go]
+            """)
+        self.oss("add", self.package("a"))
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("o/r is in the blocklist: AI policy: no agents", r.stderr)
+        self.assertEqual(self.gh_calls(), [])
+        self.write_ledger([])
+        self.oss("add", self.package("b", repo="other/one"))
+        r = self.oss("ship", "b", "--yes", ok=False)
+        self.assertIn('bans the "good first issue" label for agents', r.stderr)
+
+    def test_ship_refuses_a_blocklisted_repo_comment_too(self):
+        with open(os.path.join(self.home, "interests.json"), "w") as f:
+            json.dump({"blocklist": [{"repo": "o/r"}]}, f)
+        self.oss("add", self.package("a", type="comment", issue=7, issue_url="u"))
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("o/r is in the blocklist: no reason given", r.stderr)
+
+    def test_a_repo_only_named_outside_the_blocklist_can_ship(self):
+        self.write_interests("""\
+            topics:
+              x:
+                seed_repos: [o/r]
+            blocklist: []
+            """)
+        self.oss("add", self.package("a"))
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("cancelled", r.stderr)
+
     def test_ship_refuses_a_repo_in_cooldown_after_an_unmerged_pr(self):
         recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(timespec="seconds")
         self.write_ledger([{"id": "x", "type": "pr", "repo": "o/r", "status": "closed", "pr_url": "old",

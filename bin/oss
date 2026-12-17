@@ -83,6 +83,45 @@ def open_prs(led):
     return [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("type") == "pr"]
 
 
+def blocklist():
+    """Repos in the blocklist of interests.yaml (or interests.json), as {repo: reason}.
+
+    Reads only the `blocklist:` list of `- repo: owner/name` items, so no YAML library is needed.
+    """
+    jpath = os.path.join(HOME, "interests.json")
+    if os.path.exists(jpath):
+        with open(jpath) as f:
+            return {b["repo"]: b.get("reason", "") for b in json.load(f).get("blocklist") or []}
+    ypath = os.path.join(HOME, "interests.yaml")
+    if not os.path.exists(ypath):
+        return {}
+    out, inside, cur = {}, False, None
+    with open(ypath) as f:
+        for raw in f:
+            line = raw.split(" #", 1)[0].rstrip()
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line[0].isspace():
+                inside = line.startswith("blocklist:")
+                continue
+            if not inside:
+                continue
+            item = line.strip()
+            if item.startswith("- "):
+                item = item[2:].strip()
+                cur = None
+            key, _, val = item.partition(":")
+            val = val.strip()
+            if len(val) > 1 and val[0] == val[-1] and val[0] in "\"'":
+                val = val[1:-1]
+            if key.strip() == "repo":
+                cur = val
+                out[cur] = ""
+            elif key.strip() == "reason" and cur:
+                out[cur] = val
+    return out
+
+
 def cooldown_until(led, repo):
     """When we may open the next PR in repo, or None if nothing holds us back.
 
@@ -177,6 +216,9 @@ def cmd_ship(led, cid, yes):
         sys.exit(f"{cid} is '{e['status']}', nothing to publish")
     if not os.path.exists(os.path.join(d, "gauntlet.md")):
         sys.exit("gauntlet.md is missing: nothing ships without the gate evidence")
+    blocked = {r.lower(): why for r, why in blocklist().items()}
+    if e["status"] == "ready" and e["repo"].lower() in blocked:
+        sys.exit(f"{e['repo']} is in the blocklist: {blocked[e['repo'].lower()] or 'no reason given'}")
     if e["status"] == "ready" and e["type"] == "pr":
         if len(open_prs(led)) >= MAX_OPEN:
             sys.exit(f"{MAX_OPEN} PRs are already waiting for review; wait before opening another")
