@@ -11,6 +11,8 @@
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
+  oss issue <o/r#N>       is the issue free? assignees, linked PRs, open PRs that mention it,
+                          and claims ("I'm working on this", /take) in the last 30 days
 
 Environment:
   OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
@@ -501,6 +503,99 @@ def cmd_repos(args):
     print(f"\n{ok}/{len(rows)} repos pass the repo rules")
 
 
+ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      title state createdAt url
+      labels(first: 20) { nodes { name } }
+      assignees(first: 20) { nodes { login } }
+      closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
+        nodes { url state author { login } }
+      }
+      timelineItems(itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT], last: 100) {
+        nodes {
+          ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state author { login } } } }
+          ... on ConnectedEvent { subject { ... on PullRequest { url state author { login } } } }
+        }
+      }
+      comments(last: 100) { nodes { author { login } authorAssociation createdAt body } }
+    }
+  }
+}"""
+CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|love) to (work on|take|tackle|pick)|"
+                   r"i('?ll| will) (take|work on|pick|tackle)|can i (work on|take|pick)|"
+                   r"(please )?assign (this |it )?to me|picking (this|it) up)|(^|\s)/(take|claim|assign)\b", re.I)
+CLAIM_DAYS = 30
+
+
+def parse_issue_ref(ref):
+    m = re.search(r"(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:#|/issues/|/pull/)(\d+)", ref)
+    if not m:
+        sys.exit(f"not an issue: {ref} (expected owner/name#N or an issue URL)")
+    return m.group(1), m.group(2), int(m.group(3))
+
+
+def issue_report(issue, open_mentions, login, now_=None):
+    """(free, lines): whether nobody else holds the issue, and the evidence, one line each."""
+    now_ = now_ or datetime.now(timezone.utc)
+    login = (login or "").lower()
+    lines, blockers = [], []
+    if issue["state"] != "OPEN":
+        blockers.append(f"issue is {issue['state'].lower()}")
+    others = [a["login"] for a in issue["assignees"]["nodes"] if (a.get("login") or "").lower() != login]
+    if others:
+        blockers.append(f"assigned to {', '.join(others)}")
+    prs = {}
+    for pr in issue["closedByPullRequestsReferences"]["nodes"]:
+        prs[pr["url"]] = (pr, "closes it")
+    for n in issue["timelineItems"]["nodes"]:
+        pr = n.get("source") or n.get("subject") if n else None
+        if pr and pr.get("url") and pr["url"] not in prs:
+            prs[pr["url"]] = (pr, "closes it" if n.get("willCloseTarget") or n.get("subject") else "mentions it")
+    for pr in open_mentions:
+        prs.setdefault(pr["url"], (dict(pr, state="OPEN"), "mentions it"))
+    for url, (pr, how) in prs.items():
+        author = ((pr.get("author") or {}).get("login") or "")
+        lines.append(f"PR {pr.get('state', '?').lower():7} {url} by {author or '?'} ({how})")
+        if pr.get("state") == "OPEN" and author.lower() != login:
+            blockers.append(f"open PR {url}")
+    since = now_ - timedelta(days=CLAIM_DAYS)
+    for c in issue["comments"]["nodes"]:
+        who = ((c.get("author") or {}).get("login") or "")
+        when = datetime.fromisoformat(c["createdAt"].replace("Z", "+00:00"))
+        m = CLAIM.search(c.get("body") or "")
+        if m and when >= since and who.lower() != login:
+            lines.append(f"claim   {c['createdAt'][:10]} {who}: \"{m.group(0).strip()}\"")
+            blockers.append(f"claimed by {who} on {c['createdAt'][:10]}")
+    return not blockers, lines, blockers
+
+
+def cmd_issue(ref):
+    owner, name, number = parse_issue_ref(ref)
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}",
+                        "-F", f"number={number}", "-f", f"query={ISSUE_DETAIL_QUERY}"], text=True, capture_output=True)
+    try:
+        issue = json.loads(r.stdout)["data"]["repository"]["issue"]
+    except (ValueError, KeyError, TypeError):
+        issue = None
+    if not issue:
+        sys.exit(f"could not read {owner}/{name}#{number}: {r.stderr.strip()}")
+    m = subprocess.run(["gh", "pr", "list", "-R", f"{owner}/{name}", "--state", "open", "--search", f"{number} in:body",
+                        "--json", "url,author,body"], text=True, capture_output=True)
+    try:
+        mentions = [p for p in json.loads(m.stdout or "[]")
+                    if re.search(rf"#{number}\b|/issues/{number}\b", p.get("body") or "")]
+    except ValueError:
+        mentions = []
+    free, lines, blockers = issue_report(issue, mentions, me(check=False))
+    labels = ", ".join(l["name"] for l in issue["labels"]["nodes"]) or "no labels"
+    print(f"{owner}/{name}#{number}  {issue['title']}\n{issue['state'].lower()}, opened {issue['createdAt'][:10]}, "
+          f"{len(issue['comments']['nodes'])} comments, labels: {labels}")
+    for line in lines:
+        print("  " + line)
+    print("free" if free else "taken: " + "; ".join(blockers))
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -529,6 +624,8 @@ def main(argv):
         cmd_ship(led, a[1], "--yes" in a)
     elif c == "repos" and len(a) > 1:
         cmd_repos(a[1:])
+    elif c == "issue" and len(a) > 1:
+        cmd_issue(a[1])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

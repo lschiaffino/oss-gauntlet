@@ -500,3 +500,70 @@ class Repos(OssTest):
 
     def test_without_repos_prints_usage(self):
         self.assertIn("usage: oss repos", self.oss("repos", "-", answer="", ok=False).stderr)
+
+
+def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=()):
+    """GraphQL answer for `oss issue`. closing/crossrefs: (url, state, author[, willClose]); comments: (login, days_ago, body)."""
+    pr = lambda u, st, a: {"url": u, "state": st, "author": {"login": a}}
+    ago = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return json.dumps({"data": {"repository": {"issue": {
+        "title": "Bug", "state": state, "createdAt": ago(5), "url": "https://github.com/o/r/issues/7",
+        "labels": {"nodes": [{"name": "good first issue"}]},
+        "assignees": {"nodes": [{"login": a} for a in assignees]},
+        "closedByPullRequestsReferences": {"nodes": [pr(*x) for x in closing]},
+        "timelineItems": {"nodes": [{"willCloseTarget": x[3] if len(x) > 3 else False, "source": pr(*x[:3])}
+                                    for x in crossrefs] + [{"willCloseTarget": False, "source": {}}]},
+        "comments": {"nodes": [{"author": {"login": w}, "authorAssociation": "NONE", "createdAt": ago(d), "body": b}
+                               for w, d, b in comments]},
+    }}}})
+
+
+class Issue(OssTest):
+    def run_issue(self, answer, mentions="[]", ref="o/r#7"):
+        self.rules([["api graphql", answer, 0], ["pr list -R o/r", mentions, 0]])
+        return self.oss("issue", ref).stdout
+
+    def test_a_quiet_open_issue_is_free(self):
+        out = self.run_issue(issue_detail(comments=[("x", 2, "Same here, +1")]))
+        self.assertTrue(out.strip().endswith("free"), out)
+        self.assertIn("labels: good first issue", out)
+
+    def test_closed_or_assigned_is_taken(self):
+        self.assertIn("issue is closed", self.run_issue(issue_detail(state="CLOSED")))
+        self.assertIn("assigned to bob", self.run_issue(issue_detail(assignees=["bob", "me"])))
+
+    def test_open_linked_pr_by_someone_else_is_taken(self):
+        out = self.run_issue(issue_detail(closing=[("https://x/pull/1", "OPEN", "bob")],
+                                          crossrefs=[("https://x/pull/2", "CLOSED", "amy")]))
+        self.assertIn("taken: open PR https://x/pull/1", out)
+        self.assertIn("PR closed  https://x/pull/2 by amy (mentions it)", out)
+        self.assertNotIn("pull/2;", out)
+
+    def test_our_own_pr_does_not_block(self):
+        out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/3", "OPEN", "me", True)]))
+        self.assertIn("(closes it)", out)
+        self.assertTrue(out.strip().endswith("free"), out)
+
+    def test_open_pr_that_mentions_the_number_in_its_body(self):
+        mentions = json.dumps([{"url": "https://x/pull/9", "author": {"login": "eve"}, "body": "Fixes #7"},
+                               {"url": "https://x/pull/10", "author": {"login": "eve"}, "body": "See #70 and 7 items"}])
+        out = self.run_issue(issue_detail(), mentions=mentions)
+        self.assertIn("open PR https://x/pull/9", out)
+        self.assertNotIn("pull/10", out)
+
+    def test_recent_claims_count_and_old_ones_do_not(self):
+        out = self.run_issue(issue_detail(comments=[("amy", 40, "I'm working on this"),
+                                                    ("bob", 3, "Hi! I'd like to work on this one."),
+                                                    ("me", 1, "/take")]))
+        self.assertIn("claimed by bob", out)
+        self.assertNotIn("claimed by amy", out)
+        self.assertNotIn("claimed by me", out)
+        for body in ("/take", "Can I take this?", "please assign it to me", "I'll pick this up"):
+            self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+
+    def test_accepts_an_issue_url(self):
+        self.run_issue(issue_detail(), ref="https://github.com/o/r/issues/7")
+        self.assertIn("-F number=7", self.gh_calls()[0])
+
+    def test_rejects_a_bare_repo(self):
+        self.assertIn("not an issue", self.oss("issue", "o/r", ok=False).stderr)

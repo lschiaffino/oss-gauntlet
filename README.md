@@ -86,11 +86,18 @@ oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow
 oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
+oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in
 one GraphQL query per 50 repos, and flags archived repos, forks, no license, no push in 30
 days, stars outside `OSS_MIN_STARS`-`OSS_MAX_STARS` (200-60000) and the blocklist.
+
+`oss issue` reads the issue, its timeline and its last 100 comments in one query, plus the
+open PRs whose body mentions `#N`. It ends with `free` or `taken:` and the reasons: closed,
+assigned to someone else, an open PR by someone else, or a claim in the last 30 days
+("I'm working on this", "can I take this?", `/take`, `/assign`). Our own PRs and comments
+never count.
 
 `oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
 `branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.
