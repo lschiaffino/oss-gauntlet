@@ -87,6 +87,9 @@ oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
 ```
 
+`oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
+`branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.
+
 Tests: `python3 -m unittest discover -s tests`.
 
 ## License

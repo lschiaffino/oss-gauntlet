@@ -40,6 +40,7 @@ LEDGER = os.path.join(HOME, "ledger.json")
 MAX_OPEN = int(os.environ.get("OSS_MAX_OPEN", "3"))
 COOLDOWN_DAYS = int(os.environ.get("OSS_COOLDOWN_DAYS", "21"))
 ACTIVE = ("ready", "shipped", "followup-ready")
+REQUIRED = {"pr": ("branch", "base", "clone", "title"), "comment": ("issue", "issue_url")}
 _me = None
 
 
@@ -208,9 +209,14 @@ def cmd_status(led):
 def cmd_add(led, path):
     with open(path) as f:
         m = json.load(f)
-    missing = [k for k in ("id", "type", "repo") if k not in m]
+    missing = [k for k in ("id", "type", "repo") if not m.get(k)]
     if missing:
         sys.exit(f"meta.json is missing {', '.join(missing)}")
+    if m["type"] not in REQUIRED:
+        sys.exit(f"meta.json has type '{m['type']}': expected {' or '.join(REQUIRED)}")
+    missing = [k for k in REQUIRED[m["type"]] if not m.get(k)]
+    if missing:
+        sys.exit(f"meta.json of a {m['type']} is missing {', '.join(missing)}")
     if any(e["id"] == m["id"] for e in led["entries"]):
         sys.exit(f"{m['id']} is already in the ledger")
     m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))
@@ -223,7 +229,7 @@ def cmd_show(led, cid):
     e = find(led, cid)
     d = os.path.join(HOME, e["dir"])
     print(f"# {e['id']}  [{e['status']}]  {e.get('issue_url', '')}\n")
-    if e["type"] == "pr" and e.get("clone"):
+    if e["type"] == "pr" and e.get("clone") and os.path.isdir(os.path.join(HOME, e["clone"])):
         clone = os.path.join(HOME, e["clone"])
         print(sh(["git", "log", "--oneline", f"origin/{e['base']}..{e['branch']}"], cwd=clone))
         print(sh(["git", "diff", "--stat", f"origin/{e['base']}...{e['branch']}"], cwd=clone), "\n")

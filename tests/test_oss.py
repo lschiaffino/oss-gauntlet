@@ -90,7 +90,8 @@ class OssTest(unittest.TestCase):
     def package(self, cid, repo="o/r", gauntlet=True, **meta):
         d = os.path.join(self.home, "contributions", cid)
         os.makedirs(d)
-        m = {"id": cid, "type": "pr", "repo": repo, "branch": "fix/1", "base": "main", "title": "Fix", **meta}
+        m = {"id": cid, "type": "pr", "repo": repo, "branch": "fix/1", "base": "main", "title": "Fix",
+             "clone": "work/r", **meta}
         with open(os.path.join(d, "meta.json"), "w") as f:
             json.dump(m, f)
         if gauntlet:
@@ -118,6 +119,21 @@ class AddAndStatus(OssTest):
             json.dump({"id": "a"}, f)
         r = self.oss("add", path, ok=False)
         self.assertIn("missing type, repo", r.stderr)
+
+    def test_add_refuses_a_pr_without_branch_base_clone_or_title(self):
+        r = self.oss("add", self.package("a", base="", clone=None), ok=False)
+        self.assertIn("meta.json of a pr is missing base, clone", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "ledger.json")))
+
+    def test_add_refuses_a_comment_without_its_issue(self):
+        r = self.oss("add", self.package("a", type="comment", issue=7), ok=False)
+        self.assertIn("meta.json of a comment is missing issue_url", r.stderr)
+        self.oss("add", self.package("b", type="comment", issue=7, issue_url="https://github.com/o/r/issues/7"))
+        self.assertEqual(self.ledger()["entries"][0]["id"], "b")
+
+    def test_add_refuses_an_unknown_type(self):
+        r = self.oss("add", self.package("a", type="issue"), ok=False)
+        self.assertIn("type 'issue': expected pr or comment", r.stderr)
 
     def test_status_counts_open_prs_against_the_budget(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "u"},
