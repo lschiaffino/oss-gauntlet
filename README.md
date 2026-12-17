@@ -42,6 +42,8 @@ The limits live in [`template/RULES.md`](template/RULES.md) and in `bin/oss` its
 
 - at most 3 PRs waiting for review, and 1 per repo
 - a 21-day cooldown per repo
+- right before publishing, the issue must still be open, unassigned and without a linked PR
+  by someone else
 - a blocklist for repos that don't want AI contributions, and for repos that closed one of ours
 - every PR says it was made with an AI agent and lists the commands it was tested with
 - forks are deleted once nothing of ours is open in that repo

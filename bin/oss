@@ -288,6 +288,12 @@ def cmd_ship(led, cid, yes):
         until = cooldown_until(led, e["repo"])
         if until:
             sys.exit(f"{e['repo']} is in cooldown until {until.date()}: our last PR there was not merged")
+    if e["status"] == "ready":
+        err, reason = issue_blocker(e)
+        if err:
+            print(f"WARNING: {reason}; shipping without the issue recheck")
+        elif reason:
+            sys.exit(f"{reason}: not publishing (oss skip {cid} \"...\" to drop it)")
     if e.get("needs_cla"):
         print("NOTE: this repo asks for a CLA. Sign it on the PR.")
     cmd_show(led, cid)

@@ -244,6 +244,54 @@ class ShipGuards(OssTest):
         self.assertEqual((e["status"], e["comment_url"]), ("commented", "https://github.com/o/r/issues/7#issuecomment-1"))
 
 
+class ShipRecheck(OssTest):
+    def test_ship_refuses_when_the_issue_was_closed(self):
+        self.oss("add", self.package("a", issue=7))
+        self.rules([["api graphql -F owner=o -F name=r -F number=7 ", issue(state="CLOSED"), 0]])
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("issue o/r#7 is closed: not publishing", r.stderr)
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+        self.assertFalse(any(c.startswith(("repo fork", "pr create")) for c in self.gh_calls()))
+
+    def test_ship_refuses_when_someone_else_took_the_issue(self):
+        self.oss("add", self.package("a", issue=7))
+        self.rules([["api graphql", issue(assignees=["someone"]), 0]])
+        self.assertIn("assigned to someone", self.oss("ship", "a", "--yes", ok=False).stderr)
+        self.rules([["api graphql", issue(linked=[("https://github.com/o/r/pull/9", "OPEN", "someone")]), 0]])
+        self.assertIn("has a linked PR: https://github.com/o/r/pull/9", self.oss("ship", "a", "--yes", ok=False).stderr)
+
+    def test_ship_refuses_a_comment_on_a_closed_issue(self):
+        self.oss("add", self.package("a", type="comment", issue=7, issue_url="https://github.com/o/r/issues/7"))
+        self.rules([["api graphql", issue(state="CLOSED"), 0]])
+        self.assertIn("issue o/r#7 is closed", self.oss("ship", "a", "--yes", ok=False).stderr)
+        self.assertFalse(any(c.startswith("issue comment") for c in self.gh_calls()))
+
+    def test_ship_goes_on_when_the_issue_is_free_or_only_ours(self):
+        self.oss("add", self.package("a", issue=7))
+        self.rules([["api graphql", issue(assignees=["me"], linked=[("https://github.com/o/r/pull/9", "OPEN", "me")],
+                                          referenced=[("https://github.com/o/r/pull/8", "CLOSED", "x")]), 0]])
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("cancelled", r.stderr)
+
+    def test_ship_goes_on_with_a_warning_when_github_fails(self):
+        self.oss("add", self.package("a", issue=7))
+        self.rules([["api graphql", "HTTP 502", 1]])
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("WARNING: could not read o/r#7; shipping without the issue recheck", r.stdout)
+        self.assertIn("cancelled", r.stderr)
+
+    def test_a_followup_is_not_blocked_by_the_issue(self):
+        d = os.path.dirname(self.package("a", issue=7))
+        with open(os.path.join(d, "followup.md"), "w") as f:
+            f.write("Done.\n")
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "followup-ready", "issue": 7,
+                            "pr_url": "https://github.com/o/r/pull/9", "branch": "fix/1", "dir": "contributions/a"}])
+        self.rules([["api graphql", issue(linked=[("https://github.com/o/r/pull/9", "OPEN", "me")]), 0]])
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("cancelled", r.stderr)
+        self.assertFalse(any(c.startswith("api graphql") for c in self.gh_calls()))
+
+
 class Sync(OssTest):
     def pr(self, state, comments=(), reviews=(), checks=(), decision=""):
         return json.dumps({"state": state, "mergedAt": None, "reviewDecision": decision, "comments": list(comments),

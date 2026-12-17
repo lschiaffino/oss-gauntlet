@@ -7,7 +7,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` enforces the per-repo cooldown (21 days, configurable with `OSS_COOLDOWN_DAYS`), lifted when our last PR there was merged
 - [x] `oss ship` refuses a repo listed in `blocklist` (read `interests.yaml` without a YAML dependency, or accept `interests.json`)
 - [x] `oss sync` rechecks `ready` packages: issue closed, assigned or with a linked PR → `skipped` with the reason
-- [ ] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
+- [x] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
 - [ ] `oss add` validates `meta.json` per type (`pr` needs branch, base, clone, title; `comment` needs issue and issue_url)
 
 ## Finding work
