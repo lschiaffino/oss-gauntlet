@@ -85,7 +85,12 @@ oss show <id>           print a package: commits, diff stat, gauntlet, PR body
 oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up)
 oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
+oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
 ```
+
+`oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in
+one GraphQL query per 50 repos, and flags archived repos, forks, no license, no push in 30
+days, stars outside `OSS_MIN_STARS`-`OSS_MAX_STARS` (200-60000) and the blocklist.
 
 `oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
 `branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.

@@ -442,3 +442,61 @@ class Cleanup(OssTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def repo_answer(*repos):
+    """A batched GraphQL answer: repos are dicts or None (not found), aliased r0, r1, ..."""
+    return json.dumps({"data": {f"r{i}": r for i, r in enumerate(repos)}})
+
+
+def repo(name, stars=1500, days=3, license="MIT", archived=False, fork=False, lang="Go"):
+    pushed = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"nameWithOwner": name, "stargazerCount": stars, "pushedAt": pushed, "isArchived": archived,
+            "isFork": fork, "licenseInfo": {"spdxId": license} if license else None,
+            "primaryLanguage": {"name": lang}}
+
+
+class Repos(OssTest):
+    def test_one_query_flags_each_rule(self):
+        self.rules([["api graphql", repo_answer(
+            repo("a/ok"), repo("a/old", days=45), repo("a/arch", archived=True), repo("a/tiny", stars=50),
+            repo("a/nolic", license=None), repo("a/noassert", license="NOASSERTION"), None), 0]])
+        r = self.oss("repos", "a/ok", "a/old", "a/arch", "a/tiny", "a/nolic", "a/noassert", "a/gone")
+        lines = {l.split()[0]: l for l in r.stdout.splitlines() if l.strip() and "/" in l.split()[0]}
+        self.assertTrue(lines["a/ok"].endswith("ok"))
+        self.assertIn("no push in 30d", lines["a/old"])
+        self.assertIn("archived", lines["a/arch"])
+        self.assertIn("stars outside 200-60000", lines["a/tiny"])
+        self.assertIn("no license", lines["a/nolic"])
+        self.assertIn("no license", lines["a/noassert"])
+        self.assertIn("not found", lines["a/gone"])
+        self.assertIn("1/7 repos pass", r.stdout)
+        self.assertEqual(len(self.gh_calls()), 1)
+
+    def test_flags_blocklisted_repos(self):
+        with open(os.path.join(self.home, "interests.yaml"), "w") as f:
+            f.write("blocklist:\n  - repo: Bad/Repo\n    reason: no AI\n")
+        self.rules([["api graphql", repo_answer(repo("bad/repo")), 0]])
+        self.assertIn("blocklisted", self.oss("repos", "bad/repo").stdout)
+
+    def test_accepts_urls_issue_refs_and_stdin_and_dedupes(self):
+        self.rules([["api graphql", repo_answer(repo("a/b"), repo("c/d"), repo("e/f")), 0]])
+        self.oss("repos", "https://github.com/a/b/issues/3", "a/b#7", "-", answer="c/d\ne/f.git\nC/D\n")
+        query = self.gh_calls()[0]
+        self.assertEqual(query.count("repository("), 3)
+        for owner, name in (("a", "b"), ("c", "d"), ("e", "f")):
+            self.assertIn(f'owner: "{owner}", name: "{name}"', query)
+
+    def test_batches_fifty_repos_per_query(self):
+        self.rules([["api graphql", repo_answer(*[repo(f"o/r{i}") for i in range(50)]), 0]])
+        self.oss("repos", *[f"o/r{i}" for i in range(120)])
+        calls = self.gh_calls()
+        self.assertEqual([c.count("repository(") for c in calls], [50, 50, 20])
+
+    def test_star_range_is_configurable(self):
+        self.env["OSS_MIN_STARS"] = "1000"
+        self.rules([["api graphql", repo_answer(repo("a/b", stars=500)), 0]])
+        self.assertIn("stars outside 1000-60000", self.oss("repos", "a/b").stdout)
+
+    def test_without_repos_prints_usage(self):
+        self.assertIn("usage: oss repos", self.oss("repos", "-", answer="", ok=False).stderr)

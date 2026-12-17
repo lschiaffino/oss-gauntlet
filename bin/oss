@@ -9,6 +9,8 @@
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
   oss skip <id> "reason"  drop a package and record why
   oss cleanup             delete forks of repos where nothing of ours is still open
+  oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
+                          flagged against the repo rules (- reads more names from stdin)
 
 Environment:
   OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
@@ -17,6 +19,7 @@ Environment:
   OSS_MAX_OPEN   how many PRs may wait for review at once. Default: 3.
   OSS_COOLDOWN_DAYS  days to wait before another PR in a repo where our last PR was not
                  merged. Default: 21.
+  OSS_MIN_STARS / OSS_MAX_STARS  the star range `repos` accepts. Default: 200 / 60000.
 """
 import json
 import os
@@ -409,6 +412,95 @@ def cmd_cleanup(led):
     save(led)
 
 
+REPO_FIELDS = "nameWithOwner stargazerCount pushedAt isArchived isFork licenseInfo { spdxId } primaryLanguage { name }"
+REPO_BATCH = 50
+STALE_DAYS = 30
+
+
+def repo_names(args):
+    """owner/name pairs from args (and stdin for '-'), deduplicated, URLs and #N suffixes allowed."""
+    raw = []
+    for a in args:
+        raw += sys.stdin.read().split() if a == "-" else [a]
+    out, seen = [], set()
+    for r in raw:
+        m = re.search(r"(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[#/].*)?$", r.strip())
+        if not m:
+            print(f"not a repo: {r}", file=sys.stderr)
+            continue
+        name = f"{m.group(1)}/{m.group(2)}"
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out
+
+
+def fetch_repos(names):
+    """{owner/name: repository dict or None}, with one GraphQL call per REPO_BATCH repos."""
+    found = {}
+    for i in range(0, len(names), REPO_BATCH):
+        chunk = names[i:i + REPO_BATCH]
+        parts = []
+        for j, n in enumerate(chunk):
+            owner, name = n.split("/", 1)
+            parts.append(f"r{j}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {REPO_FIELDS} }}")
+        r = subprocess.run(["gh", "api", "graphql", "-f", "query=query { " + " ".join(parts) + " }"],
+                           text=True, capture_output=True)
+        try:
+            data = json.loads(r.stdout).get("data") or {}
+        except ValueError:
+            sys.exit(f"gh api graphql failed: {r.stderr.strip()}")
+        for j, n in enumerate(chunk):
+            found[n] = data.get(f"r{j}")
+    return found
+
+
+def repo_flags(repo, blocked, now_=None):
+    """Reasons a repo fails the rules of the gauntlet (empty list = fine)."""
+    now_ = now_ or datetime.now(timezone.utc)
+    lo, hi = int(os.environ.get("OSS_MIN_STARS", "200")), int(os.environ.get("OSS_MAX_STARS", "60000"))
+    flags = []
+    if repo["nameWithOwner"].lower() in blocked:
+        flags.append("blocklisted")
+    if repo.get("isArchived"):
+        flags.append("archived")
+    if repo.get("isFork"):
+        flags.append("fork")
+    spdx = (repo.get("licenseInfo") or {}).get("spdxId")
+    if not spdx or spdx == "NOASSERTION":
+        flags.append("no license")
+    if not lo <= repo["stargazerCount"] <= hi:
+        flags.append(f"stars outside {lo}-{hi}")
+    pushed = repo.get("pushedAt")
+    if not pushed or now_ - datetime.fromisoformat(pushed.replace("Z", "+00:00")) > timedelta(days=STALE_DAYS):
+        flags.append(f"no push in {STALE_DAYS}d")
+    return flags
+
+
+def cmd_repos(args):
+    names = repo_names(args)
+    if not names:
+        sys.exit("usage: oss repos <owner/name>... (or - to read them from stdin)")
+    blocked = {r.lower() for r in blocklist()}
+    found = fetch_repos(names)
+    rows = []
+    for n in names:
+        repo = found.get(n)
+        if not repo:
+            rows.append((n, "-", "-", "-", "-", "not found"))
+            continue
+        flags = repo_flags(repo, blocked)
+        rows.append((repo["nameWithOwner"], str(repo["stargazerCount"]), (repo.get("pushedAt") or "-")[:10],
+                     (repo.get("licenseInfo") or {}).get("spdxId") or "-",
+                     (repo.get("primaryLanguage") or {}).get("name") or "-", ", ".join(flags) or "ok"))
+    rows.sort(key=lambda r: (r[5] != "ok", -int(r[1]) if r[1].isdigit() else 0))
+    widths = [max(len(r[i]) for r in rows) for i in range(5)]
+    for r in rows:
+        print("  ".join(c.ljust(w) for c, w in zip(r[:5], widths)) + "  " + r[5])
+    ok = sum(r[5] == "ok" for r in rows)
+    print(f"\n{ok}/{len(rows)} repos pass the repo rules")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -435,6 +527,8 @@ def main(argv):
         cmd_show(led, a[1])
     elif c == "ship" and len(a) > 1:
         cmd_ship(led, a[1], "--yes" in a)
+    elif c == "repos" and len(a) > 1:
+        cmd_repos(a[1:])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

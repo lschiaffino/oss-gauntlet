@@ -12,7 +12,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 
 ## Finding work
 
-- [ ] `oss repos <owner/name>...`: one batched GraphQL query for stars, last push, license, archived, language
+- [x] `oss repos <owner/name>...`: one batched GraphQL query for stars, last push, license, archived, language
 - [ ] `oss issue <owner/name#N>`: linked PRs from the timeline, open PRs mentioning it, claims in recent comments
 - [ ] `oss policy <owner/name>`: fetch CONTRIBUTING, AI_POLICY, PR template and code of conduct, flag AI restrictions
 - [ ] `oss search <topic>`: run the label searches from `interests.yaml` and print deduplicated candidates
