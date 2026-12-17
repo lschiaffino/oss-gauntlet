@@ -609,12 +609,14 @@ class Repos(OssTest):
         self.assertIn("usage: oss repos", self.oss("repos", "-", answer="", ok=False).stderr)
 
 
-def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=()):
+def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=(), body="It breaks.",
+                 author="rep", opened=5):
     """GraphQL answer for `oss issue`. closing/crossrefs: (url, state, author[, willClose]); comments: (login, days_ago, body)."""
     pr = lambda u, st, a: {"url": u, "state": st, "author": {"login": a}}
     ago = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({"data": {"repository": {"issue": {
-        "title": "Bug", "state": state, "createdAt": ago(5), "url": "https://github.com/o/r/issues/7",
+        "title": "Bug", "state": state, "createdAt": ago(opened), "url": "https://github.com/o/r/issues/7",
+        "body": body, "author": {"login": author},
         "labels": {"nodes": [{"name": "good first issue"}]},
         "assignees": {"nodes": [{"login": a} for a in assignees]},
         "closedByPullRequestsReferences": {"nodes": [pr(*x) for x in closing]},
@@ -667,6 +669,20 @@ class Issue(OssTest):
         self.assertNotIn("claimed by me", out)
         for body in ("/take", "Can I take this?", "please assign it to me", "I'll pick this up"):
             self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+
+    def test_an_offer_to_send_a_pr_counts_in_the_issue_and_in_comments(self):
+        out = self.run_issue(issue_detail(body="Repro above.\n\nHappy to send a PR if that helps."))
+        self.assertIn("rep offered a PR", out)
+        self.assertIn('offer   ', out)
+        for body in ("Happy to have a go at a PR if that's useful.", "I can open a PR with the fix.",
+                     "Is a PR welcome for this?", "I'm happy to open a PR with a fix"):
+            self.assertIn("zed offered a PR", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+
+    def test_old_offers_ours_and_plain_mentions_of_prs_do_not_count(self):
+        self.assertTrue(self.run_issue(issue_detail(body="Happy to send a PR.", opened=45)).endswith("free\n"))
+        self.assertTrue(self.run_issue(issue_detail(body="Happy to send a PR.", author="me")).endswith("free\n"))
+        for body in ("PR welcome!", "A PR was merged for the old version.", "Thanks, happy to help test."):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
 
     def test_accepts_an_issue_url(self):
         self.run_issue(issue_detail(), ref="https://github.com/o/r/issues/7")

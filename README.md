@@ -98,7 +98,9 @@ days, stars outside `OSS_MIN_STARS`-`OSS_MAX_STARS` (200-60000) and the blocklis
 `oss issue` reads the issue, its timeline and its last 100 comments in one query, plus the
 open PRs whose body mentions `#N`. It ends with `free` or `taken:` and the reasons: closed,
 assigned to someone else, an open PR by someone else, or a claim in the last 30 days
-("I'm working on this", "can I take this?", `/take`, `/assign`). Our own PRs and comments
+("I'm working on this", "can I take this?", `/take`, `/assign`), or an offer to send the PR
+in the last 30 days, in the issue itself or a comment ("happy to send a PR", "I can open a PR",
+"is a PR welcome?"): a maintainer's "go ahead" answers that person. Our own PRs and comments
 never count.
 
 `oss policy` reads CONTRIBUTING, AI_POLICY, AGENTS.md, CLAUDE.md, the PR template, the code

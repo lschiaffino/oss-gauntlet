@@ -12,7 +12,8 @@
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
   oss issue <o/r#N>       is the issue free? assignees, linked PRs, open PRs that mention it,
-                          and claims ("I'm working on this", /take) in the last 30 days
+                          and claims ("I'm working on this", /take) or offers ("happy to send
+                          a PR", also in the issue itself) in the last 30 days
   oss search [topic]... [--days N]
                           run the `good first issue` / `help wanted` searches of every topic in
                           interests.yaml (terms and seed repos), drop repos that fail the repo
@@ -651,7 +652,7 @@ def cmd_search(led, args):
 ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
-      title state createdAt url
+      title state createdAt url body author { login }
       labels(first: 20) { nodes { name } }
       assignees(first: 20) { nodes { login } }
       closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
@@ -670,6 +671,10 @@ ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|love) to (work on|take|tackle|pick)|"
                    r"i('?ll| will) (take|work on|pick|tackle)|can i (work on|take|pick)|"
                    r"(please )?assign (this |it )?to me|picking (this|it) up)|(^|\s)/(take|claim|assign)\b", re.I)
+OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer|make|raise|put up|contribute|"
+                   r"have a go at|take a stab at|work on)( up)? (a |the )?(PR|pull request|patch|fix)|"
+                   r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
+                   r"\b(is|would) a (PR|pull request) (be )?welcome", re.I)
 CLAIM_DAYS = 30
 
 
@@ -705,13 +710,20 @@ def issue_report(issue, open_mentions, login, now_=None):
         if pr.get("state") == "OPEN" and author.lower() != login:
             blockers.append(f"open PR {url}")
     since = now_ - timedelta(days=CLAIM_DAYS)
-    for c in issue["comments"]["nodes"]:
+    opening = dict(author=issue.get("author"), createdAt=issue["createdAt"], body=issue.get("body"))
+    for c in [opening, *issue["comments"]["nodes"]]:
         who = ((c.get("author") or {}).get("login") or "")
         when = datetime.fromisoformat(c["createdAt"].replace("Z", "+00:00"))
-        m = CLAIM.search(c.get("body") or "")
-        if m and when >= since and who.lower() != login:
+        if when < since or who.lower() == login:
+            continue
+        body = c.get("body") or ""
+        m = CLAIM.search(body)
+        if m:
             lines.append(f"claim   {c['createdAt'][:10]} {who}: \"{m.group(0).strip()}\"")
             blockers.append(f"claimed by {who} on {c['createdAt'][:10]}")
+        elif OFFER.search(body):
+            lines.append(f"offer   {c['createdAt'][:10]} {who}: \"{OFFER.search(body).group(0).strip()}\"")
+            blockers.append(f"{who} offered a PR on {c['createdAt'][:10]}")
     return not blockers, lines, blockers
 
 
