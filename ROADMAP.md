@@ -16,6 +16,10 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss issue <owner/name#N>`: linked PRs from the timeline, open PRs mentioning it, claims in recent comments
 - [x] `oss policy <owner/name>`: fetch CONTRIBUTING, AI_POLICY, PR template and code of conduct, flag AI restrictions
 - [x] `oss search <topic>`: run the label searches from `interests.yaml` and print deduplicated candidates
+- [ ] `oss search --fresh`: the ring-2 search (labels created in the last 72 h, per language), not only the topics
+- [ ] `oss search --check`: run `oss issue` on each result and hide the taken ones (on 2026-12-17 nearly every fresh issue had a PR within hours)
+- [ ] `oss policy`: tell a ban on AI without a human in the loop (kubetail) from plain mentions of agents (fewer false `ai-restriction` lines)
+- [ ] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
 
 ## Reporting
 
