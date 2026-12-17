@@ -13,6 +13,9 @@
                           flagged against the repo rules (- reads more names from stdin)
   oss issue <o/r#N>       is the issue free? assignees, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take) in the last 30 days
+  oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
+                          conduct, README (and the org's .github) and flag AI restrictions,
+                          bans on co-author trailers, claim-first rules, CLA and DCO
 
 Environment:
   OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
@@ -596,6 +599,69 @@ def cmd_issue(ref):
     print("free" if free else "taken: " + "; ".join(blockers))
 
 
+POLICY_FILES = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "CONTRIBUTING.rst",
+                "AI_POLICY.md", ".github/AI_POLICY.md", "AGENTS.md", "CLAUDE.md",
+                ".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template.md", "PULL_REQUEST_TEMPLATE.md",
+                "CODE_OF_CONDUCT.md", ".github/CODE_OF_CONDUCT.md", "README.md"]
+ORG_POLICY_FILES = ["CONTRIBUTING.md", "AI_POLICY.md", "AGENTS.md", "PULL_REQUEST_TEMPLATE.md", "CODE_OF_CONDUCT.md"]
+_BAN = r"(not (be )?(allowed|accepted|permitted)|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
+POLICY_RULES = [
+    ("ai-restriction", re.compile(rf"(?=.*\b(AI|A\.I\.|LLMs?|large language models?|ChatGPT|Copilot|Claude|generative|"
+                                  rf"machine[- ]generated|AI[- ](generated|assisted)|agents?|agentic|vibe[- ]cod)).*{_BAN}", re.I)),
+    ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by", re.I)),
+    ("claim-first", re.compile(r"(comment|ask|claim|wait).{0,60}\b(before|until)\b.{0,40}(start|work|assign|open)|"
+                               r"(^|\s)/(take|claim)\b|get (it )?assigned (first|before)", re.I)),
+    ("cla", re.compile(r"\bCLA\b|contributor license agreement", re.I)),
+    ("dco", re.compile(r"signed-off-by|\bDCO\b|developer certificate of origin", re.I)),
+]
+
+
+def blob_query(owner, name, files, alias):
+    parts = [f"f{i}: object(expression: {json.dumps('HEAD:' + f)}) {{ ... on Blob {{ text }} }}" for i, f in enumerate(files)]
+    return f"{alias}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {' '.join(parts)} }}"
+
+
+def policy_findings(texts):
+    """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE."""
+    out = []
+    for source, text in texts:
+        for no, line in enumerate(text.splitlines(), 1):
+            for rule, rx in POLICY_RULES:
+                if rx.search(line):
+                    out.append((rule, source, no, line.strip()))
+    return out
+
+
+def cmd_policy(ref):
+    m = re.search(r"(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[#/].*)?$", ref.strip())
+    if not m:
+        sys.exit(f"not a repo: {ref}")
+    owner, name = m.group(1), m.group(2)
+    q = "query { " + blob_query(owner, name, POLICY_FILES, "repo") + " " + blob_query(owner, ".github", ORG_POLICY_FILES, "org") + " }"
+    r = subprocess.run(["gh", "api", "graphql", "-f", f"query={q}"], text=True, capture_output=True)
+    try:
+        data = json.loads(r.stdout).get("data") or {}
+    except ValueError:
+        sys.exit(f"gh api graphql failed: {r.stderr.strip()}")
+    if not data.get("repo"):
+        sys.exit(f"could not read {owner}/{name}: {r.stderr.strip()}")
+    texts = []
+    for alias, files, prefix in (("repo", POLICY_FILES, ""), ("org", ORG_POLICY_FILES, f"{owner}/.github:")):
+        for i, f in enumerate(files):
+            blob = (data.get(alias) or {}).get(f"f{i}") or {}
+            if blob.get("text") is not None:
+                texts.append((prefix + f, blob["text"]))
+    print(f"{owner}/{name}: read " + (", ".join(s for s, _ in texts) or "no policy files"))
+    findings = policy_findings(texts)
+    for rule, source, no, line in findings:
+        print(f"  {rule:20} {source}:{no}  {line[:160]}")
+    rules = sorted({f[0] for f in findings})
+    if {"ai-restriction", "no-coauthor-trailer"} & set(rules):
+        print("AI restriction found: read the lines above before contributing (if it holds, add the repo to the blocklist)")
+    else:
+        print("no AI restriction found" + (f"; also: {', '.join(rules)}" if rules else "") + " (still read the files)")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -626,6 +692,8 @@ def main(argv):
         cmd_repos(a[1:])
     elif c == "issue" and len(a) > 1:
         cmd_issue(a[1])
+    elif c == "policy" and len(a) > 1:
+        cmd_policy(a[1])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

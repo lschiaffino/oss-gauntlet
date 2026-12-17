@@ -567,3 +567,55 @@ class Issue(OssTest):
 
     def test_rejects_a_bare_repo(self):
         self.assertIn("not an issue", self.oss("issue", "o/r", ok=False).stderr)
+
+
+def policy_answer(repo_files, org_files=None, files=None):
+    """GraphQL answer for `oss policy`: {path: text} per repo, aliased the way bin/oss asks."""
+    import importlib.machinery, importlib.util
+    loader = importlib.machinery.SourceFileLoader("oss_cli", OSS)
+    spec = importlib.util.spec_from_loader("oss_cli", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    blobs = lambda paths, got: {f"f{i}": ({"text": got[p]} if p in got else None) for i, p in enumerate(paths)}
+    return json.dumps({"data": {"repo": blobs(mod.POLICY_FILES, repo_files),
+                                "org": blobs(mod.ORG_POLICY_FILES, org_files) if org_files is not None else None}})
+
+
+class Policy(OssTest):
+    def run_policy(self, repo_files, org_files=None, ok=True):
+        self.rules([["api graphql", policy_answer(repo_files, org_files), 0]])
+        return self.oss("policy", "o/r", ok=ok)
+
+    def test_clean_repo_has_no_restriction(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Run the tests.\nOpen a PR against main.\n"}).stdout
+        self.assertIn("read CONTRIBUTING.md", out)
+        self.assertIn("no AI restriction found", out)
+
+    def test_flags_an_ai_ban_with_file_and_line(self):
+        out = self.run_policy({"AI_POLICY.md": "# AI\n\nPRs written by LLMs will be closed.\n"}).stdout
+        self.assertIn("ai-restriction       AI_POLICY.md:3", out)
+        self.assertIn("AI restriction found", out)
+
+    def test_flags_a_ban_on_coauthor_trailers(self):
+        out = self.run_policy({"AGENTS.md": "- Don't add `Co-Authored-By` trailers to commits.\n"}).stdout
+        self.assertIn("no-coauthor-trailer", out)
+        self.assertIn("AI restriction found", out)
+
+    def test_reads_the_org_defaults_too(self):
+        out = self.run_policy({}, {"CONTRIBUTING.md": "Do not include AI signatures in commits.\n"}).stdout
+        self.assertIn("ai-restriction       o/.github:CONTRIBUTING.md:1", out)
+
+    def test_reports_claim_first_cla_and_dco_without_calling_them_ai_bans(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Comment on the issue and wait until a maintainer assigns it.\n"
+                                                  "You must sign our CLA.\nAdd Signed-off-by to every commit.\n"}).stdout
+        for rule in ("claim-first", "cla", "dco"):
+            self.assertIn(rule, out)
+        self.assertIn("no AI restriction found; also: cla, claim-first, dco", out)
+
+    def test_plain_mentions_of_ai_are_not_bans(self):
+        out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
+    def test_unknown_repo_fails(self):
+        self.rules([["api graphql", json.dumps({"data": {"repo": None, "org": None}}), 0]])
+        self.assertIn("could not read o/r", self.oss("policy", "o/r", ok=False).stderr)

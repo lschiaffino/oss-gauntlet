@@ -87,6 +87,7 @@ oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
 oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
+oss policy <o/r>        flag AI restrictions, co-author trailer bans, claim-first, CLA, DCO
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in
@@ -98,6 +99,11 @@ open PRs whose body mentions `#N`. It ends with `free` or `taken:` and the reaso
 assigned to someone else, an open PR by someone else, or a claim in the last 30 days
 ("I'm working on this", "can I take this?", `/take`, `/assign`). Our own PRs and comments
 never count.
+
+`oss policy` reads CONTRIBUTING, AI_POLICY, AGENTS.md, CLAUDE.md, the PR template, the code
+of conduct and the README, plus the org defaults in `<owner>/.github`, in one query. It prints
+every line that looks like a ban on AI or on `Co-Authored-By` trailers, a claim-first rule, a
+CLA or a DCO, with file and line. It is a pointer to what to read, not a verdict.
 
 `oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
 `branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.
