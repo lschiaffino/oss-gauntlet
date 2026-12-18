@@ -796,6 +796,30 @@ class Policy(OssTest):
         out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_a_ban_on_ai_without_a_human_in_the_loop_is_its_own_rule(self):
+        out = self.run_policy({"CONTRIBUTING.md": "## AI Policy\n\nWe do not accept contributions made by LLMs "
+                                                  "without a human in the loop.\n"
+                                                  "Autonomous agents must not open pull requests.\n"
+                                                  "AI agents must not act on their own.\n"
+                                                  "AI tools must not be used to fully automate good first issues.\n"}).stdout
+        self.assertIn("no-autonomous-ai     CONTRIBUTING.md:3", out)
+        self.assertIn("no-autonomous-ai     CONTRIBUTING.md:4", out)
+        self.assertIn("no-autonomous-ai     CONTRIBUTING.md:5", out)
+        self.assertIn("no-autonomous-ai     CONTRIBUTING.md:6", out)
+        self.assertNotIn("ai-restriction", out)
+        self.assertIn("no autonomous / unsupervised AI contributions", out)
+
+    def test_instructions_to_agents_in_agents_md_are_not_bans(self):
+        out = self.run_policy({"AGENTS.md": "# Agents\n\nAgents must not edit files in dist/.\n"
+                                            "Do not run the e2e suite, agents should never touch the lockfile.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
+    def test_agents_opening_prs_is_still_a_ban(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Agents must not open pull requests.\n"
+                                                  "Pull requests from bots will be closed.\n"}).stdout
+        self.assertIn("ai-restriction       CONTRIBUTING.md:1", out)
+        self.assertIn("ai-restriction       CONTRIBUTING.md:2", out)
+
     def test_unknown_repo_fails(self):
         self.rules([["api graphql", json.dumps({"data": {"repo": None, "org": None}}), 0]])
         self.assertIn("could not read o/r", self.oss("policy", "o/r", ok=False).stderr)
