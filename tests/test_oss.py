@@ -546,6 +546,31 @@ class Search(OssTest):
         r = self.oss("search", "nope", ok=False)
         self.assertIn("unknown topic: nope (topics: chat, games)", r.stderr)
 
+    def test_fresh_searches_each_language_and_label_by_creation_date(self):
+        self.rules([
+            ["search issues", json.dumps([found("a/b", 1), found("bad/repo", 3)]), 0],
+            ["api graphql", repo_answer(repo("a/b", stars=300)), 0],
+        ])
+        r = self.oss("search", "--fresh")
+        searches = [c for c in self.gh_calls() if c.startswith("search issues")]
+        self.assertEqual(len(searches), 14)  # 7 languages x 2 labels
+        since = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
+        self.assertTrue(all(f"--created >={since}" in c for c in searches))
+        self.assertTrue(any("--label help wanted --language Rust" in c for c in searches))
+        self.assertFalse(any("in:title,body" in c for c in searches))  # no topic terms
+        self.assertFalse([c for c in self.gh_calls() if c.startswith("issue list")])  # no seed repos
+        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#1"])
+        self.assertIn("dropped 1: blocklisted", r.stdout)
+        self.assertIn("fresh, languages: TypeScript", r.stdout)
+
+    def test_fresh_takes_days_and_refuses_topics(self):
+        self.rules([["search issues", "[]", 0]])
+        self.oss("search", "--fresh", "--days", "1")
+        since = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+        self.assertIn(f"--created >={since}", self.gh_calls()[0])
+        r = self.oss("search", "--fresh", "games", ok=False)
+        self.assertIn("--fresh searches every repo", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

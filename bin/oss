@@ -19,6 +19,9 @@
                           interests.yaml (terms and seed repos), drop repos that fail the repo
                           rules, the blocklist, the 1-open-PR rule or the cooldown, and print
                           the deduplicated issues updated in the last N days (default 14)
+  oss search --fresh [--days N]
+                          ring 2: the same labels in any repo, issues created in the last N days
+                          (default 3), one search per language we can run, same filters
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README (and the org's .github) and flag AI restrictions,
                           bans on co-author trailers, claim-first rules, CLA and DCO
@@ -516,6 +519,8 @@ def cmd_repos(args):
 SEARCH_LABELS = ("good first issue", "help wanted")
 SEARCH_LIMIT = 30
 SEARCH_PAUSE = float(os.environ.get("OSS_SEARCH_PAUSE", "2.1"))  # the search API allows 30 calls a minute
+FRESH_LANGUAGES = ("TypeScript", "JavaScript", "Python", "Go", "Rust", "PHP", "Ruby")  # what we can run locally
+FRESH_LIMIT = 50
 
 
 def flow_list(val):
@@ -598,24 +603,50 @@ def search_issues(selected, since):
     return found
 
 
+def fresh_issues(since):
+    """{url: issue} for the ring-2 search: the labels in any repo, created since `since`, per language."""
+    found, searched = {}, 0
+    for lang in FRESH_LANGUAGES:
+        for label in SEARCH_LABELS:
+            if searched:
+                time.sleep(SEARCH_PAUSE)
+            searched += 1
+            res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
+                           "--language", lang, "--created", f">={since}", "--sort", "created",
+                           "--limit", str(FRESH_LIMIT), "--json", "repository,number,title,updatedAt,commentsCount,url"])
+            for i in res or []:
+                found.setdefault(i["url"], {"repo": i["repository"]["nameWithOwner"], "number": i["number"],
+                                            "title": i["title"], "updatedAt": i["updatedAt"],
+                                            "comments": i.get("commentsCount", 0), "url": i["url"]})
+    return found
+
+
 def cmd_search(led, args):
-    days = 14
+    usage = "usage: oss search [topic]... [--days N] | oss search --fresh [--days N]"
+    fresh = "--fresh" in args
+    args = [a for a in args if a != "--fresh"]
+    days = 3 if fresh else 14
     if "--days" in args:
         i = args.index("--days")
         try:
             days = int(args[i + 1])
         except (IndexError, ValueError):
-            sys.exit("usage: oss search [topic]... [--days N]")
+            sys.exit(usage)
         args = args[:i] + args[i + 2:]
-    every = topics()
-    if not every:
-        sys.exit("no topics in interests.yaml")
-    unknown = [a for a in args if a not in every]
-    if unknown:
-        sys.exit(f"unknown topic: {', '.join(unknown)} (topics: {', '.join(every)})")
-    selected = {k: every[k] for k in (args or every)}
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
-    found = search_issues(selected, since)
+    if fresh:
+        if args:
+            sys.exit("--fresh searches every repo, not topics: " + usage)
+        found, scope = fresh_issues(since), f"fresh, languages: {', '.join(FRESH_LANGUAGES)}, created since {since}"
+    else:
+        every = topics()
+        if not every:
+            sys.exit("no topics in interests.yaml")
+        unknown = [a for a in args if a not in every]
+        if unknown:
+            sys.exit(f"unknown topic: {', '.join(unknown)} (topics: {', '.join(every)})")
+        selected = {k: every[k] for k in (args or every)}
+        found, scope = search_issues(selected, since), f"topics: {', '.join(selected)}, updated since {since}"
 
     blocked = {r.lower() for r in blocklist()}
     active = {e["repo"].lower() for e in led["entries"] if e.get("status") in ACTIVE and e.get("repo")}
@@ -641,7 +672,7 @@ def cmd_search(led, args):
               f"{i['comments']}c  {i['title'][:80]}")
     kept = len({i["repo"] for i in rows})
     print(f"\n{len(rows)} issues in {kept} repos ({len(found)} found in {len(repos)} repos, "
-          f"{len(dropped)} repos dropped, topics: {', '.join(selected)}, updated since {since})")
+          f"{len(dropped)} repos dropped, {scope})")
     reasons = {}
     for why in dropped.values():
         reasons[why] = reasons.get(why, 0) + 1
