@@ -816,7 +816,7 @@ POLICY_FILES = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING
                 "CODE_OF_CONDUCT.md", ".github/CODE_OF_CONDUCT.md", "README.md"]
 ORG_POLICY_FILES = ["CONTRIBUTING.md", "AI_POLICY.md", "AGENTS.md", "PULL_REQUEST_TEMPLATE.md", "CODE_OF_CONDUCT.md"]
 _BAN = r"(not (be )?(allowed|accepted|permitted)|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
-_AI = r"\b(AI|A\.I\.|LLMs?|large language models?|ChatGPT|Copilot|Claude|generative|machine[- ]generated|vibe[- ]cod)"
+_AI = r"\b(AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b|generative|machine[- ]generated|vibe[- ]cod)"
 # "agent" alone is how AGENTS.md talks to its reader ("Agents must not edit dist/"): only a policy when the agent
 # is the one opening the PR / issue / contribution.
 _AGENT_CONTRIB = (r"\b(agents?|agentic|bots?)\b.{0,40}\b(open|submit|send|creat|author|mak)\w*\b.{0,20}"

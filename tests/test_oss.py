@@ -796,6 +796,11 @@ class Policy(OssTest):
         out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_words_that_start_with_ai_are_not_ai(self):
+        out = self.run_policy({"CONTRIBUTING.md": "We aim to provide software which is easy to read; don't break it.\n"
+                                                  "Never skip the aid of the test suite.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
     def test_a_ban_on_ai_without_a_human_in_the_loop_is_its_own_rule(self):
         out = self.run_policy({"CONTRIBUTING.md": "## AI Policy\n\nWe do not accept contributions made by LLMs "
                                                   "without a human in the loop.\n"
