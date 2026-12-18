@@ -650,6 +650,37 @@ class Blocklist(OssTest):
         self.assertIn("a reason is required", self.oss("blocklist", "add", "a/b", " ", ok=False).stderr)
 
 
+class Today(OssTest):
+    def answer(self):
+        return json.dumps({"data": {"viewer": {"login": "me", "contributionsCollection": {
+            "commitContributionsByRepository": [
+                {"repository": {"nameWithOwner": "me/tool"}, "contributions": {"totalCount": 4}},
+                {"repository": {"nameWithOwner": "me/bot"}, "contributions": {"totalCount": 50}},
+                {"repository": {"nameWithOwner": "o/r"}, "contributions": {"totalCount": 1}}],
+            "pullRequestContributions": {"nodes": [
+                {"pullRequest": {"url": "https://github.com/o/r/pull/7", "title": "Fix it",
+                                 "repository": {"nameWithOwner": "o/r"}}}]}}}}})
+
+    def test_counts_commits_since_local_midnight_without_excluded_repos(self):
+        self.rules([["api graphql", self.answer(), 0]])
+        out = self.oss("today", "--exclude", "Me/Bot", "--goal", "5").stdout
+        midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        self.assertIn(f"from={midnight}", self.gh_calls()[0])
+        self.assertIn("50  me/bot  (not counted)", out)
+        self.assertIn("https://github.com/o/r/pull/7", out)
+        self.assertIn("commits: 5 of 5 (goal met), PRs opened: 1", out)
+
+    def test_exclude_from_the_environment_and_no_goal(self):
+        self.env["OSS_TODAY_EXCLUDE"] = "me/bot, o/r"
+        self.rules([["api graphql", self.answer(), 0]])
+        self.assertIn("commits: 4, PRs opened: 1", self.oss("today").stdout)
+
+    def test_bad_flags_and_gh_failure(self):
+        self.assertIn("usage: oss today", self.oss("today", "--goal", "x", ok=False).stderr)
+        self.rules([["api graphql", "boom", 1]])
+        self.assertIn("gh api graphql failed", self.oss("today", ok=False).stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
 

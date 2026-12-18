@@ -24,6 +24,9 @@
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds
+  oss today [--exclude o/r]... [--goal N]
+                          commits per repo and PRs the GitHub user made since local midnight
+                          (contributionsCollection); excluded repos are listed but not counted
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
@@ -38,6 +41,7 @@ Environment:
   OSS_COOLDOWN_DAYS  days to wait before another PR in a repo where our last PR was not
                  merged. Default: 21.
   OSS_MIN_STARS / OSS_MAX_STARS  the star range `repos` accepts. Default: 200 / 60000.
+  OSS_TODAY_EXCLUDE  comma-separated repos `today` never counts (ex. a repo that commits on its own).
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
 """
 import json
@@ -938,6 +942,51 @@ def cmd_policy(ref):
         print("no AI restriction found" + (f"; also: {', '.join(rules)}" if rules else "") + " (still read the files)")
 
 
+TODAY_QUERY = """query($from: DateTime!) { viewer { login contributionsCollection(from: $from) {
+  commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner } contributions { totalCount } }
+  pullRequestContributions(first: 100) { nodes { pullRequest { url title repository { nameWithOwner } } } }
+} } }"""
+
+
+def cmd_today(args):
+    usage = "usage: oss today [--exclude owner/name]... [--goal N]"
+    exclude = {r.strip().lower() for r in os.environ.get("OSS_TODAY_EXCLUDE", "").split(",") if r.strip()}
+    goal = None
+    rest = list(args)
+    while rest:
+        flag = rest.pop(0)
+        if flag not in ("--exclude", "--goal") or not rest:
+            sys.exit(usage)
+        val = rest.pop(0)
+        if flag == "--exclude":
+            exclude.add(val.lower())
+        else:
+            try:
+                goal = int(val)
+            except ValueError:
+                sys.exit(usage)
+    start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"from={start.isoformat()}", "-f", f"query={TODAY_QUERY}"],
+                       text=True, capture_output=True)
+    try:
+        viewer = json.loads(r.stdout)["data"]["viewer"]
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"gh api graphql failed: {(r.stderr or r.stdout).strip()[:200]}")
+    cc = viewer["contributionsCollection"]
+    counted = 0
+    print(f"{viewer['login']}, since {start.isoformat()}")
+    for c in sorted(cc["commitContributionsByRepository"], key=lambda c: -c["contributions"]["totalCount"]):
+        repo, n = c["repository"]["nameWithOwner"], c["contributions"]["totalCount"]
+        skipped = repo.lower() in exclude
+        counted += 0 if skipped else n
+        print(f"  {n:>4}  {repo}" + ("  (not counted)" if skipped else ""))
+    prs = [n["pullRequest"] for n in cc["pullRequestContributions"]["nodes"] if n.get("pullRequest")]
+    for pr in prs:
+        print(f"  PR    {pr['url']}  {pr['title'][:70]}")
+    line = f"commits: {counted}" + (f" of {goal}" + (" (goal met)" if counted >= goal else "") if goal else "")
+    print(line + f", PRs opened: {len(prs)}")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -972,6 +1021,8 @@ def main(argv):
         cmd_search(led, a[1:])
     elif c == "policy" and len(a) > 1:
         cmd_policy(a[1])
+    elif c == "today":
+        cmd_today(a[1:])
     elif c == "blocklist":
         cmd_blocklist(a[1:])
     elif c == "skip" and len(a) > 2:
