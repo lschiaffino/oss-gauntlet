@@ -10,8 +10,9 @@
                           interests.yaml in the home, the skill installed. Exits 1 on a failure
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
                           open_prs and max_open, for scripts)
-  oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
-                          then clean up forks
+  oss sync                skip ready packages whose issue was taken, refresh shipped PRs
+                          (flagging new comments from people, requested changes and failing
+                          checks, with the reason), then clean up forks
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
@@ -53,6 +54,8 @@ Environment:
                  merged. Default: 21.
   OSS_MIN_STARS / OSS_MAX_STARS  the star range `repos` accepts. Default: 200 / 60000.
   OSS_TODAY_EXCLUDE  comma-separated repos `today` never counts (ex. a repo that commits on its own).
+  OSS_BOTS       extra comma-separated logins whose PR comments `sync` ignores (it already
+                 ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
 """
 import json
@@ -430,6 +433,22 @@ def recheck_ready(led):
             print(f"skipped    {e['id']}: {reason}")
 
 
+# Apps whose comments are reports, not review: gh drops the [bot] suffix from their logins.
+BOTS = {"github-actions", "codecov", "coderabbitai", "bundlemon", "dependabot", "renovate", "vercel",
+        "netlify", "changeset-bot", "sonarqubecloud", "sonarcloud", "socket-security", "pkg-pr-new",
+        "codspeed-hq", "deepsource-io", "gemini-code-assist", "sourcery-ai", "copilot-pull-request-reviewer",
+        "allcontributors", "cloudflare-workers-and-pages", "github-advanced-security", "codacy-production"}
+
+
+def is_bot(login):
+    """A comment author whose comments don't need an answer. OSS_BOTS adds logins (comma-separated)."""
+    if not login:
+        return False
+    extra = {b.strip().lower() for b in os.environ.get("OSS_BOTS", "").split(",") if b.strip()}
+    login = login.lower()
+    return login.endswith("[bot]") or login.endswith("-bot") or login in BOTS or login in extra
+
+
 def cmd_sync(led):
     recheck_ready(led)
     for e in led["entries"]:
@@ -450,13 +469,27 @@ def cmd_sync(led):
             since = e.get("last_push", e.get("shipped_at", ""))
             new = [c for c in pr["comments"] + pr["reviews"]
                    if (c.get("author") or {}).get("login") != me()
+                   and not is_bot((c.get("author") or {}).get("login"))
                    and (c.get("createdAt") or c.get("submittedAt") or "") > since]
             failing = [c.get("name") for c in (pr.get("statusCheckRollup") or [])
                        if c.get("conclusion") in ("FAILURE", "TIMED_OUT")]
-            e["needs_followup"] = bool(new or failing or pr.get("reviewDecision") == "CHANGES_REQUESTED")
+            changes = pr.get("reviewDecision") == "CHANGES_REQUESTED"
+            e["needs_followup"] = bool(new or failing or changes)
             e["failing_checks"] = failing
+            why = []
+            if new:
+                who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
+                why.append("comments from " + ", ".join(who))
+            if changes:
+                why.append("changes requested")
+            if failing:
+                why.append("failing " + ", ".join(n or "?" for n in failing))
+            e["followup_reasons"] = why
         e["synced_at"] = now()
-        flag = " <- needs follow-up" if e.get("needs_followup") and e["status"] == "shipped" else ""
+        flag = ""
+        if e.get("needs_followup") and e["status"] == "shipped":
+            reasons = "; ".join(e.get("followup_reasons") or [])
+            flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
         print(f"{e['status']:10} {e['pr_url']}{flag}")
     save(led)
 

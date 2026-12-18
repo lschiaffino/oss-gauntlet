@@ -357,6 +357,31 @@ class Sync(OssTest):
         e = self.ledger()["entries"][0]
         self.assertEqual((e["needs_followup"], e["failing_checks"]), (True, ["test"]))
 
+    def test_sync_ignores_bot_comments_and_says_why_it_flags(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        bots = [{"author": {"login": login}, "createdAt": "2026-01-03T00:00:00Z"}
+                for login in ("codecov", "coderabbitai", "github-actions", "renovate[bot]", "changeset-bot")]
+        self.rules([["pr view A", self.pr("OPEN", comments=bots), 0]])
+        out = self.oss("sync").stdout
+        self.assertNotIn("needs follow-up", out)
+        self.assertFalse(self.ledger()["entries"][0]["needs_followup"])
+
+        self.env["OSS_BOTS"] = "my-ci"
+        people = bots + [{"author": {"login": "my-ci"}, "createdAt": "2026-01-03T00:00:00Z"},
+                         {"author": {"login": "waterplea"}, "createdAt": "2026-01-03T00:00:00Z"}]
+        checks = [{"name": "E2E result", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", comments=people, checks=checks), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("A <- needs follow-up: comments from waterplea; failing E2E result", out)
+        self.assertEqual(self.ledger()["entries"][0]["followup_reasons"],
+                         ["comments from waterplea", "failing E2E result"])
+
+    def test_sync_flag_names_requested_changes(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        self.rules([["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED"), 0]])
+        self.assertIn("A <- needs follow-up: changes requested", self.oss("sync").stdout)
+
 
 class SyncRecheck(OssTest):
     def ready(self, cid, number, **kw):
