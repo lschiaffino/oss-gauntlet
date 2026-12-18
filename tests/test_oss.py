@@ -1049,3 +1049,84 @@ class InitTest(OssTest):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.exists(os.path.join(target, "ledger.json")))
         self.assertFalse(os.path.exists(os.path.join(self.home, "ledger.json")))
+
+
+AUTH_OK = ("github.com\n  ✓ Logged in to github.com account me (keyring)\n"
+           "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
+
+
+class DoctorTest(OssTest):
+    def setUp(self):
+        super().setUp()
+        self.user_home = os.path.join(self.home, "user")
+        os.makedirs(self.user_home)
+        bindir = os.path.join(self.home, "fakebin")
+        for tool in ("git", "claude"):
+            path = os.path.join(bindir, tool)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(path, 0o755)
+        os.symlink(sys.executable, os.path.join(bindir, "python3"))  # for the fake gh's shebang
+        # only the fake tools and python: a real gh or claude on the machine can't leak in
+        self.env.update(HOME=self.user_home, PATH=bindir)
+        self.oss("init", self.home)
+
+    def doctor(self, ok=True):
+        r = subprocess.run([sys.executable, OSS, "doctor"], env=self.env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0 if ok else 1, r.stdout + r.stderr)
+        return r.stdout
+
+    def install_skill(self):
+        d = os.path.join(self.user_home, ".claude", "skills", "oss-gauntlet")
+        os.makedirs(d)
+        open(os.path.join(d, "SKILL.md"), "w").close()
+
+    def test_a_good_setup_passes_and_warns_about_delete_repo(self):
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        out = self.doctor()
+        self.assertIn("ok    gh signed in as me", out)
+        self.assertIn("ok    gh token can push and open PRs (repo scope)", out)
+        self.assertIn("warn  no delete_repo scope", out)
+        self.assertIn("ok    ledger.json valid (0 entries)", out)
+        self.assertIn("all good", out)
+
+    def test_signed_out_gh_and_missing_skill_fail(self):
+        self.rules([["auth status", "You are not logged into any GitHub hosts.", 1]])
+        out = self.doctor(ok=False)
+        self.assertIn("fail  gh is not signed in", out)
+        self.assertIn("fail  skill not installed: ln -s", out)
+        self.assertIn("2 problems", out)
+
+    def test_token_without_repo_scope_fails(self):
+        self.rules([["auth status", AUTH_OK.replace("'repo', ", ""), 0]])
+        self.install_skill()
+        self.assertIn("fail  gh token lacks the repo scope", self.doctor(ok=False))
+
+    def test_missing_claude_fails(self):
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        os.remove(os.path.join(self.home, "fakebin", "claude"))
+        self.assertIn("fail  claude is not on PATH", self.doctor(ok=False))
+
+    def test_ledger_problems_are_listed(self):
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        with open(os.path.join(self.home, "ledger.json"), "w") as f:
+            json.dump({"entries": [
+                {"id": "a", "type": "pr", "repo": "o/r", "status": "shipped"},
+                {"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "pr_url": "u"},
+                {"id": "b", "type": "pr", "status": "lost"},
+            ]}, f)
+        out = self.doctor(ok=False)
+        self.assertIn("fail  ledger: a: shipped without pr_url", out)
+        self.assertIn("fail  ledger: a: duplicate id", out)
+        self.assertIn("fail  ledger: b: missing repo", out)
+        self.assertIn("fail  ledger: b: unknown status 'lost'", out)
+
+    def test_broken_ledger_json(self):
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        with open(os.path.join(self.home, "ledger.json"), "w") as f:
+            f.write("{not json")
+        self.assertIn("fail  ledger: ledger.json is not valid JSON", self.doctor(ok=False))

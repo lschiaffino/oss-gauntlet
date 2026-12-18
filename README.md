@@ -62,6 +62,9 @@ ln -s ~/oss-gauntlet/skill/oss-gauntlet ~/.claude/skills/oss-gauntlet
 creates `contributions/`, `work/` and `reports/`, and links `bin/oss` to the CLI. It never
 overwrites a file that is already there, so it is safe to run again.
 
+`oss doctor` checks the rest: gh signed in with the `repo` scope (and `delete_repo` for
+cleanup), git and claude on PATH, a valid ledger, and the skill installed.
+
 Edit `interests.yaml` with your topics, then run it once by hand inside the home folder:
 
 ```sh
@@ -79,6 +82,7 @@ Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_re
 
 ```
 oss init [dir]          create a gauntlet home (templates, empty ledger, bin/oss)
+oss doctor              check gh scopes, git, claude, the ledger and the skill
 oss status              list contributions and the open-PR budget
 oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
                         then clean up forks
