@@ -141,6 +141,17 @@ class AddAndStatus(OssTest):
                            {"id": "b", "type": "pr", "repo": "o/s", "status": "merged", "pr_url": "v"}])
         self.assertIn("open PRs: 1/3", self.oss("status").stdout)
 
+    def test_status_json_has_the_entries_and_the_budget(self):
+        entries = [{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "u", "title": "Fix ü"},
+                   {"id": "b", "type": "pr", "repo": "o/s", "status": "ready"}]
+        self.write_ledger(entries)
+        self.env["OSS_MAX_OPEN"] = "12"
+        out = json.loads(self.oss("status", "--json").stdout)
+        self.assertEqual((out["open_prs"], out["max_open"], out["entries"]), (1, 12, entries))
+
+    def test_status_json_on_an_empty_ledger(self):
+        self.assertEqual(json.loads(self.oss("status", "--json").stdout)["entries"], [])
+
     def test_skip_records_the_reason(self):
         self.oss("add", self.package("a"))
         self.oss("skip", "a", "claimed by someone else")

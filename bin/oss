@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """oss - the ledger and publishing helper for oss-gauntlet.
 
-  oss status              list contributions and the open-PR budget
+  oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
+                          open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
                           then clean up forks
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
@@ -277,7 +278,12 @@ def cooldown_until(led, repo):
     return until if until > datetime.now(timezone.utc) else None
 
 
-def cmd_status(led):
+def cmd_status(led, as_json=False):
+    if as_json:
+        json.dump({"open_prs": len(open_prs(led)), "max_open": MAX_OPEN, "entries": led["entries"]},
+                  sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return
     if not led["entries"]:
         print("ledger is empty")
     for e in led["entries"]:
@@ -1081,7 +1087,7 @@ def main(argv):
     led = load()
     c = a[0]
     if c == "status":
-        cmd_status(led)
+        cmd_status(led, "--json" in a)
     elif c == "sync":
         cmd_sync(led)
         cmd_cleanup(led)
