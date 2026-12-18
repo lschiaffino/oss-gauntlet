@@ -20,6 +20,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss search --check`: run `oss issue` on each result and hide the taken ones (on 2026-12-17 nearly every fresh issue had a PR within hours)
 - [x] `oss policy`: tell a ban on AI without a human in the loop (kubetail) from plain mentions of agents (fewer false `ai-restriction` lines)
 - [x] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
+- [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
 
 ## Reporting
 

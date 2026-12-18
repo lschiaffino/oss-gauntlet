@@ -641,15 +641,22 @@ def gh_json(cmd):
     return []
 
 
+def progress(msg):
+    """A progress line on stderr, flushed now: a long search shouldn't look hung (stdout gets the results)."""
+    print(msg, file=sys.stderr, flush=True)
+
+
 def search_issues(selected, since):
     """{url: issue} for the label searches of the selected topics, deduplicated by URL."""
     found, searched = {}, 0
-    for t in selected.values():
+    total = sum(len(t["search_terms"]) for t in selected.values()) * len(SEARCH_LABELS)
+    for name, t in selected.items():
         for term in t["search_terms"]:
             for label in SEARCH_LABELS:
                 if searched:
                     time.sleep(SEARCH_PAUSE)
                 searched += 1
+                progress(f"search {searched}/{total}: {name} '{term}' [{label}], {len(found)} issues so far")
                 res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
                                "--updated", f">={since}", "--sort", "updated", "--limit", str(SEARCH_LIMIT),
                                "--json", "repository,number,title,updatedAt,commentsCount,url",
@@ -659,6 +666,7 @@ def search_issues(selected, since):
                                                 "title": i["title"], "updatedAt": i["updatedAt"],
                                                 "comments": i.get("commentsCount", 0), "url": i["url"]})
         for seed in t["seed_repos"]:
+            progress(f"seed {seed}")
             for label in SEARCH_LABELS:
                 res = gh_json(["gh", "issue", "list", "-R", seed, "--state", "open", "--label", label,
                                "--search", f"no:assignee updated:>={since}", "--limit", str(SEARCH_LIMIT),
@@ -673,11 +681,13 @@ def search_issues(selected, since):
 def fresh_issues(since):
     """{url: issue} for the ring-2 search: the labels in any repo, created since `since`, per language."""
     found, searched = {}, 0
+    total = len(FRESH_LANGUAGES) * len(SEARCH_LABELS)
     for lang in FRESH_LANGUAGES:
         for label in SEARCH_LABELS:
             if searched:
                 time.sleep(SEARCH_PAUSE)
             searched += 1
+            progress(f"search {searched}/{total}: {lang} [{label}], {len(found)} issues so far")
             res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
                            "--language", lang, "--created", f">={since}", "--sort", "created",
                            "--limit", str(FRESH_LIMIT), "--json", "repository,number,title,updatedAt,commentsCount,url"])
@@ -737,7 +747,9 @@ def cmd_search(led, args):
     taken = {}
     if check:
         login = me(check=False)
-        for i in rows:
+        for n, i in enumerate(rows, 1):
+            if n == 1 or n % 10 == 0 or n == len(rows):
+                progress(f"check {n}/{len(rows)}: {i['repo']}#{i['number']}")
             owner, name = i["repo"].split("/", 1)
             issue, _ = fetch_issue(owner, name, i["number"])
             if issue is None:

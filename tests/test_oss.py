@@ -510,6 +510,10 @@ class Search(OssTest):
         self.assertIn("3 issues in 2 repos", r.stdout)
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertNotIn("bad/repo", calls[-1])  # blocklisted repos are not even looked up
+        self.assertIn("search 1/6: chat 'whatsapp' [good first issue], 0 issues so far", r.stderr)
+        self.assertIn("search 6/6: games 'pixel-art' [help wanted]", r.stderr)
+        self.assertIn("seed seed/one", r.stderr)
+        self.assertNotIn("search 1/6", r.stdout)  # progress never mixes with the results
 
     def test_a_single_topic(self):
         self.rules([["search issues", "[]", 0]])
@@ -576,6 +580,8 @@ class Search(OssTest):
         self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#1"])
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertIn("fresh, languages: TypeScript", r.stdout)
+        self.assertIn("search 1/14: TypeScript [good first issue], 0 issues so far", r.stderr)
+        self.assertIn("search 14/14: Ruby [help wanted], 2 issues so far", r.stderr)
 
     def test_check_hides_issues_someone_else_holds(self):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -601,6 +607,8 @@ class Search(OssTest):
         self.assertIn("hidden 2 taken issues: ", r.stdout)
         self.assertIn("1 assigned", r.stdout)
         self.assertIn("1 open PR", r.stdout)
+        self.assertIn("check 1/4: a/b#4", r.stderr)
+        self.assertIn("check 4/4: a/b#1", r.stderr)
 
     def test_without_check_issues_are_not_read(self):
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
