@@ -321,8 +321,8 @@ class ShipRecheck(OssTest):
 
 
 class Sync(OssTest):
-    def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None):
-        return json.dumps({"state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
+    def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None, base=None):
+        return json.dumps({"baseRefName": base, "state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
                            "comments": list(comments), "reviews": list(reviews), "statusCheckRollup": list(checks)})
 
     def test_sync_marks_merged_and_closed_with_their_dates(self):
@@ -356,6 +356,30 @@ class Sync(OssTest):
         self.oss("sync")
         e = self.ledger()["entries"][0]
         self.assertEqual((e["needs_followup"], e["failing_checks"]), (True, ["test"]))
+
+    def test_sync_does_not_flag_checks_that_also_fail_on_the_base_branch(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        checks = [{"name": "lint", "conclusion": "FAILURE"}, {"name": "legacy", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", checks=checks, base="main"), 0],
+                    ["api repos/o/r/commits/main/check-runs", "lint\n", 0],
+                    ["api repos/o/r/commits/main/status", "legacy\n", 0]])
+        out = self.oss("sync").stdout
+        e = self.ledger()["entries"][0]
+        self.assertNotIn("needs follow-up", out)
+        self.assertEqual((e["needs_followup"], e["failing_checks"], e["base_failing_checks"]),
+                         (False, [], ["legacy", "lint"]))
+
+        checks.append({"name": "test", "conclusion": "TIMED_OUT"})
+        self.rules([["pr view A", self.pr("OPEN", checks=checks, base="main"), 0],
+                    ["api repos/o/r/commits/main/check-runs", "lint\n", 0],
+                    ["api repos/o/r/commits/main/status", "", 1]])
+        self.assertIn("A <- needs follow-up: failing legacy, test", self.oss("sync").stdout)
+
+    def test_sync_does_not_read_the_base_branch_when_nothing_fails(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        self.rules([["pr view A", self.pr("OPEN", checks=[{"name": "t", "conclusion": "SUCCESS"}], base="main"), 0]])
+        self.oss("sync")
+        self.assertFalse(any(c.startswith("api repos/") for c in self.gh_calls()))
 
     def test_sync_ignores_bot_comments_and_says_why_it_flags(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",

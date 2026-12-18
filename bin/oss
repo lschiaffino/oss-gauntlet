@@ -449,13 +449,27 @@ def is_bot(login):
     return login.endswith("[bot]") or login.endswith("-bot") or login in BOTS or login in extra
 
 
+def base_failing(repo, ref):
+    """Names of the checks red on the tip of ref. A check that fails on the base branch too
+    isn't the PR's fault, so sync doesn't ask for a follow-up over it. Empty when gh fails."""
+    names = set()
+    for path, jq in ((f"repos/{repo}/commits/{ref}/check-runs?per_page=100",
+                      '.check_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name'),
+                     (f"repos/{repo}/commits/{ref}/status",
+                      '.statuses[] | select(.state == "failure" or .state == "error") | .context')):
+        r = subprocess.run(["gh", "api", path, "--jq", jq], text=True, capture_output=True)
+        if r.returncode == 0:
+            names.update(line for line in r.stdout.splitlines() if line)
+    return names
+
+
 def cmd_sync(led):
     recheck_ready(led)
     for e in led["entries"]:
         if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
             continue
         r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup"],
+                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName"],
                            text=True, capture_output=True)
         if r.returncode != 0:
             print(f"could not read {e['pr_url']}")
@@ -473,6 +487,11 @@ def cmd_sync(led):
                    and (c.get("createdAt") or c.get("submittedAt") or "") > since]
             failing = [c.get("name") for c in (pr.get("statusCheckRollup") or [])
                        if c.get("conclusion") in ("FAILURE", "TIMED_OUT")]
+            base = pr.get("baseRefName") or e.get("base")
+            if failing and base:
+                on_base = base_failing(e["repo"], base)
+                e["base_failing_checks"] = sorted(n for n in failing if n in on_base)
+                failing = [n for n in failing if n not in on_base]
             changes = pr.get("reviewDecision") == "CHANGES_REQUESTED"
             e["needs_followup"] = bool(new or failing or changes)
             e["failing_checks"] = failing
