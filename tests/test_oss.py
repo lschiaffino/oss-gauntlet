@@ -357,6 +357,18 @@ class Sync(OssTest):
         e = self.ledger()["entries"][0]
         self.assertEqual((e["needs_followup"], e["failing_checks"]), (True, ["test"]))
 
+    def test_sync_flags_failing_commit_statuses_too(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        checks = [{"__typename": "StatusContext", "context": "ci/circleci: test", "state": "FAILURE"},
+                  {"__typename": "StatusContext", "context": "netlify/deploy-preview", "state": "ERROR"},
+                  {"__typename": "StatusContext", "context": "vercel", "state": "SUCCESS"},
+                  {"__typename": "StatusContext", "context": "docs", "state": "PENDING"}]
+        self.rules([["pr view A", self.pr("OPEN", checks=checks), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("A <- needs follow-up: failing ci/circleci: test, netlify/deploy-preview", out)
+        self.assertEqual(self.ledger()["entries"][0]["failing_checks"],
+                         ["ci/circleci: test", "netlify/deploy-preview"])
+
     def test_sync_does_not_flag_checks_that_also_fail_on_the_base_branch(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         checks = [{"name": "lint", "conclusion": "FAILURE"}, {"name": "legacy", "conclusion": "FAILURE"}]

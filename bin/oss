@@ -449,6 +449,16 @@ def is_bot(login):
     return login.endswith("[bot]") or login.endswith("-bot") or login in BOTS or login in extra
 
 
+def failing_checks(rollup):
+    """Names of the red entries in a PR's statusCheckRollup: check runs (name, conclusion) and
+    commit statuses (context, state), which CI services like Netlify, Vercel or CircleCI post."""
+    out = []
+    for c in rollup or []:
+        if c.get("conclusion") in ("FAILURE", "TIMED_OUT") or c.get("state") in ("FAILURE", "ERROR"):
+            out.append(c.get("name") or c.get("context"))
+    return out
+
+
 def base_failing(repo, ref):
     """Names of the checks red on the tip of ref. A check that fails on the base branch too
     isn't the PR's fault, so sync doesn't ask for a follow-up over it. Empty when gh fails."""
@@ -485,8 +495,7 @@ def cmd_sync(led):
                    if (c.get("author") or {}).get("login") != me()
                    and not is_bot((c.get("author") or {}).get("login"))
                    and (c.get("createdAt") or c.get("submittedAt") or "") > since]
-            failing = [c.get("name") for c in (pr.get("statusCheckRollup") or [])
-                       if c.get("conclusion") in ("FAILURE", "TIMED_OUT")]
+            failing = failing_checks(pr.get("statusCheckRollup"))
             base = pr.get("baseRefName") or e.get("base")
             if failing and base:
                 on_base = base_failing(e["repo"], base)

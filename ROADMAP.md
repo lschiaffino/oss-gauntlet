@@ -9,7 +9,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss sync` rechecks `ready` packages: issue closed, assigned or with a linked PR → `skipped` with the reason
 - [x] `oss sync` ignores bot comments (codecov, coderabbitai, `*[bot]`, `OSS_BOTS`) and says why a PR is flagged
 - [x] `oss sync` doesn't flag a failing check that also fails on the base branch (a check that is red on main too isn't the PR's fault)
-- [ ] `oss sync` also reads failing commit statuses (`StatusContext`: `context`/`state`), not only check runs
+- [x] `oss sync` also reads failing commit statuses (`StatusContext`: `context`/`state`), not only check runs
 - [ ] A test that fails when `ROADMAP.md` loses its items (on 2026-12-18 a commit emptied it by accident and the next run found nothing to take)
 - [x] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
 - [x] `oss add` validates `meta.json` per type (`pr` needs branch, base, clone, title; `comment` needs issue and issue_url)
