@@ -843,6 +843,31 @@ class Today(OssTest):
         self.assertIn("gh api graphql failed", self.oss("today", ok=False).stderr)
 
 
+class Roadmap(unittest.TestCase):
+    """ROADMAP.md is what each scheduled run takes its next item from. On 2026-12-18 a commit
+    emptied it by accident and nothing failed; the next run found no item to take."""
+
+    def items(self):
+        with open(os.path.join(ROOT, "ROADMAP.md")) as f:
+            return [line.rstrip("\n") for line in f if line.startswith("- [")]
+
+    def test_roadmap_keeps_its_items(self):
+        items = self.items()
+        self.assertGreaterEqual(len(items), 20, "ROADMAP.md lost its items")
+        for line in items:
+            self.assertRegex(line, r"^- \[[ x]\] \S", f"malformed roadmap item: {line}")
+
+    def test_ticked_items_name_commands_that_exist(self):
+        import re
+        r = subprocess.run([sys.executable, OSS, "--help"], text=True, capture_output=True)
+        help_text = r.stdout + r.stderr
+        commands = set(re.findall(r"^  oss ([a-z]+)", help_text, re.M))
+        for line in self.items():
+            if line.startswith("- [x]"):
+                for name in re.findall(r"`oss ([a-z]+)", line):
+                    self.assertIn(name, commands, f"ticked item names a command oss doesn't have: {line}")
+
+
 if __name__ == "__main__":
     unittest.main()
 
