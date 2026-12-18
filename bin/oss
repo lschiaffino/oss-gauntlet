@@ -24,6 +24,8 @@
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds
+  oss blocklist [add <o/r> "reason"]
+                          list the blocklist, or add a repo to it with today's date
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README (and the org's .github) and flag AI restrictions,
                           bans on co-author trailers, claim-first rules, CLA and DCO
@@ -144,6 +146,56 @@ def blocklist():
             elif key.strip() == "reason" and cur:
                 out[cur] = val
     return out
+
+
+def blocklist_add(repo, reason):
+    """Append a blocklist entry with today's date to interests.json or interests.yaml."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        sys.exit(f"not a repo: {repo} (expected owner/name)")
+    if not reason.strip():
+        sys.exit("a reason is required: oss blocklist add <owner/name> \"reason\"")
+    if repo.lower() in {r.lower() for r in blocklist()}:
+        sys.exit(f"{repo} is already in the blocklist")
+    today = datetime.now().strftime("%Y-%m-%d")
+    jpath, ypath = os.path.join(HOME, "interests.json"), os.path.join(HOME, "interests.yaml")
+    if os.path.exists(jpath):
+        with open(jpath) as f:
+            data = json.load(f)
+        data.setdefault("blocklist", []).append({"repo": repo, "since": today, "reason": reason})
+        with open(jpath, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        return jpath
+    if " #" in reason or "\n" in reason:
+        sys.exit("the reason can't hold a newline or ' #' (a YAML comment): reword it")
+    lines = open(ypath).read().splitlines() if os.path.exists(ypath) else []
+    entry = [f"  - repo: {repo}", f"    since: {today}", f"    reason: {reason}"]
+    start = next((i for i, l in enumerate(lines) if l.startswith("blocklist:")), None)
+    if start is None:
+        lines += ([""] if lines and lines[-1].strip() else []) + ["blocklist:"] + entry
+    else:
+        if lines[start].split("#", 1)[0].strip() != "blocklist:":  # `blocklist: []`
+            lines[start] = "blocklist:"
+        end = start + 1
+        while end < len(lines) and (not lines[end].strip() or lines[end][0].isspace()):
+            end += 1
+        while end > start + 1 and not lines[end - 1].strip():  # keep the blank lines before the next key
+            end -= 1
+        lines[end:end] = entry
+    with open(ypath, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return ypath
+
+
+def cmd_blocklist(args):
+    if not args:
+        for repo, reason in sorted(blocklist().items(), key=lambda x: x[0].lower()):
+            print(f"{repo:40} {reason}")
+        return
+    if args[0] != "add" or len(args) != 3:
+        sys.exit("usage: oss blocklist [add <owner/name> \"reason\"]")
+    path = blocklist_add(args[1], args[2])
+    print(f"{args[1]} added to the blocklist in {os.path.basename(path)}")
 
 
 ISSUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
@@ -920,6 +972,8 @@ def main(argv):
         cmd_search(led, a[1:])
     elif c == "policy" and len(a) > 1:
         cmd_policy(a[1])
+    elif c == "blocklist":
+        cmd_blocklist(a[1:])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

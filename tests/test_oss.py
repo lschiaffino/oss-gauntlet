@@ -604,6 +604,52 @@ class Search(OssTest):
         self.assertIn("--fresh searches every repo", r.stderr)
 
 
+class Blocklist(OssTest):
+    def write(self, name, text):
+        with open(os.path.join(self.home, name), "w") as f:
+            f.write(text)
+
+    def read(self, name):
+        with open(os.path.join(self.home, name)) as f:
+            return f.read()
+
+    def test_add_goes_at_the_end_of_the_blocklist_and_is_read_back(self):
+        self.write("interests.yaml", "topics:\n  a:\n    search_terms: [x]\n\nblocklist:\n"
+                                     "  - repo: old/one\n    reason: no AI\n\n# notes\nlanguages_preferred: [Go]\n")
+        r = self.oss("blocklist", "add", "new/two", "AI_POLICY bans agents: see line 9")
+        self.assertIn("new/two added to the blocklist in interests.yaml", r.stdout)
+        text = self.read("interests.yaml")
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.assertIn(f"    reason: no AI\n  - repo: new/two\n    since: {today}\n"
+                      "    reason: AI_POLICY bans agents: see line 9\n\n# notes\nlanguages_preferred: [Go]\n", text)
+        out = self.oss("blocklist").stdout
+        self.assertIn("new/two", out)
+        self.assertIn("AI_POLICY bans agents: see line 9", out)
+        self.assertIn("old/one", out)
+
+    def test_add_creates_the_list_when_missing_or_empty(self):
+        self.write("interests.yaml", "github_user: me\n")
+        self.oss("blocklist", "add", "a/b", "closed our PR")
+        self.assertIn("\nblocklist:\n  - repo: a/b\n", self.read("interests.yaml"))
+        self.write("interests.yaml", "blocklist: []\nother: 1\n")
+        self.oss("blocklist", "add", "a/b", "closed our PR")
+        self.assertTrue(self.read("interests.yaml").startswith("blocklist:\n  - repo: a/b\n"))
+        self.assertIn("a/b", self.oss("blocklist").stdout)
+
+    def test_add_to_interests_json(self):
+        self.write("interests.json", json.dumps({"blocklist": [{"repo": "x/y", "reason": "r"}]}))
+        self.oss("blocklist", "add", "a/b", "no bots")
+        data = json.loads(self.read("interests.json"))
+        self.assertEqual(["x/y", "a/b"], [b["repo"] for b in data["blocklist"]])
+
+    def test_refuses_duplicates_bad_names_and_comment_marks(self):
+        self.write("interests.yaml", "blocklist:\n  - repo: Old/One\n    reason: r\n")
+        self.assertIn("already in the blocklist", self.oss("blocklist", "add", "old/one", "x", ok=False).stderr)
+        self.assertIn("not a repo", self.oss("blocklist", "add", "nope", "x", ok=False).stderr)
+        self.assertIn("reword it", self.oss("blocklist", "add", "a/b", "see #12 #3", ok=False).stderr)
+        self.assertIn("a reason is required", self.oss("blocklist", "add", "a/b", " ", ok=False).stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
 

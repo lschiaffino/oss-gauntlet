@@ -19,7 +19,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss search --fresh`: the ring-2 search (labels created in the last 72 h, per language), not only the topics
 - [x] `oss search --check`: run `oss issue` on each result and hide the taken ones (on 2026-12-17 nearly every fresh issue had a PR within hours)
 - [x] `oss policy`: tell a ban on AI without a human in the loop (kubetail) from plain mentions of agents (fewer false `ai-restriction` lines)
-- [ ] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
+- [x] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
 
 ## Reporting
 
