@@ -310,17 +310,20 @@ class ShipRecheck(OssTest):
 
 
 class Sync(OssTest):
-    def pr(self, state, comments=(), reviews=(), checks=(), decision=""):
-        return json.dumps({"state": state, "mergedAt": None, "reviewDecision": decision, "comments": list(comments),
-                           "reviews": list(reviews), "statusCheckRollup": list(checks)})
+    def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None):
+        return json.dumps({"state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
+                           "comments": list(comments), "reviews": list(reviews), "statusCheckRollup": list(checks)})
 
-    def test_sync_marks_merged_and_closed(self):
+    def test_sync_marks_merged_and_closed_with_their_dates(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"},
                            {"id": "b", "type": "pr", "repo": "o/s", "status": "shipped", "pr_url": "B"}])
-        self.rules([["pr view A", self.pr("MERGED"), 0], ["pr view B", self.pr("CLOSED"), 0],
+        self.rules([["pr view A", self.pr("MERGED", merged="2026-01-02T00:00:00Z"), 0],
+                    ["pr view B", self.pr("CLOSED", closed="2026-01-03T00:00:00Z"), 0],
                     ["api repos/", "", 0]])
         self.oss("sync")
-        self.assertEqual([e["status"] for e in self.ledger()["entries"]], ["merged", "closed"])
+        a, b = self.ledger()["entries"]
+        self.assertEqual((a["status"], a["merged_at"]), ("merged", "2026-01-02T00:00:00Z"))
+        self.assertEqual((b["status"], b["closed_at"]), ("closed", "2026-01-03T00:00:00Z"))
 
     def test_sync_flags_new_review_comments_from_others(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
@@ -648,6 +651,56 @@ class Blocklist(OssTest):
         self.assertIn("not a repo", self.oss("blocklist", "add", "nope", "x", ok=False).stderr)
         self.assertIn("reword it", self.oss("blocklist", "add", "a/b", "see #12 #3", ok=False).stderr)
         self.assertIn("a reason is required", self.oss("blocklist", "add", "a/b", " ", ok=False).stderr)
+
+
+class Stats(OssTest):
+    def entry(self, cid, status, shipped=None, merged=None, url=None, type="pr"):
+        e = {"id": cid, "type": type, "repo": "o/" + cid, "status": status}
+        if shipped:
+            e["shipped_at"] = shipped
+        if merged:
+            e["merged_at"] = merged
+        if url:
+            e["pr_url"] = url
+        return e
+
+    def test_stats_counts_merge_rate_and_median_time_to_merge(self):
+        self.write_ledger([
+            self.entry("a", "merged", "2026-01-01T00:00:00+00:00", "2026-01-01T06:00:00Z"),
+            self.entry("b", "merged", "2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00Z"),
+            self.entry("c", "merged", "2026-01-01T00:00:00+00:00", "2026-01-11T00:00:00Z"),
+            self.entry("d", "closed", "2026-01-01T00:00:00+00:00"),
+            self.entry("e", "shipped", "2026-01-05T00:00:00+00:00"),
+            self.entry("f", "skipped"),
+            self.entry("g", "ready"),
+            self.entry("h", "commented", "2026-01-05T00:00:00+00:00", type="comment"),
+        ])
+        out = self.oss("stats").stdout
+        self.assertIn("shipped    5 PRs (1 open), 1 proposal comments", out)
+        self.assertIn("merged     3", out)
+        self.assertIn("closed     1 without merge", out)
+        self.assertIn("ready      1 not published", out)
+        self.assertIn("merge rate 75% of decided PRs (3/4)", out)
+        self.assertIn("median 24.0 h (fastest 6.0 h, slowest 10.0 days, 3 PRs)", out)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_stats_median_of_an_even_count_is_the_mean_of_the_middle_two(self):
+        self.write_ledger([self.entry("a", "merged", "2026-01-01T00:00:00+00:00", "2026-01-01T02:00:00Z"),
+                           self.entry("b", "merged", "2026-01-01T00:00:00+00:00", "2026-01-01T04:00:00Z")])
+        self.assertIn("median 3.0 h", self.oss("stats").stdout)
+
+    def test_stats_fills_in_missing_merge_dates_once(self):
+        self.write_ledger([self.entry("a", "merged", "2026-01-01T00:00:00+00:00", url="A")])
+        self.rules([["pr view A", json.dumps({"mergedAt": "2026-01-01T12:00:00Z", "closedAt": None}), 0]])
+        self.assertIn("median 12.0 h", self.oss("stats").stdout)
+        self.assertEqual(self.ledger()["entries"][0]["merged_at"], "2026-01-01T12:00:00Z")
+        self.oss("stats")
+        self.assertEqual(len(self.gh_calls()), 1)
+
+    def test_stats_on_an_empty_ledger(self):
+        out = self.oss("stats").stdout
+        self.assertIn("merge rate - (no PR merged or closed yet)", out)
+        self.assertIn("time to merge  - (no merge date known)", out)
 
 
 class Today(OssTest):

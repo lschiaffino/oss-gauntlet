@@ -24,6 +24,8 @@
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds
+  oss stats               shipped, merged, closed, skipped, merge rate and median time to merge
+                          (fills in missing merge dates from GitHub and saves them)
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded repos are listed but not counted
@@ -420,16 +422,16 @@ def cmd_sync(led):
         if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
             continue
         r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                            "state,mergedAt,reviewDecision,comments,reviews,statusCheckRollup"],
+                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup"],
                            text=True, capture_output=True)
         if r.returncode != 0:
             print(f"could not read {e['pr_url']}")
             continue
         pr = json.loads(r.stdout)
         if pr["state"] == "MERGED":
-            e["status"] = "merged"
+            e.update(status="merged", merged_at=pr.get("mergedAt"))
         elif pr["state"] == "CLOSED":
-            e["status"] = "closed"
+            e.update(status="closed", closed_at=pr.get("closedAt"))
         else:
             since = e.get("last_push", e.get("shipped_at", ""))
             new = [c for c in pr["comments"] + pr["reviews"]
@@ -987,6 +989,62 @@ def cmd_today(args):
     print(line + f", PRs opened: {len(prs)}")
 
 
+def parse_time(t):
+    return datetime.fromisoformat(t.replace("Z", "+00:00"))
+
+
+def backfill_decided(led):
+    """Merged or closed PRs synced before sync kept the dates: ask GitHub once and save them."""
+    changed = False
+    for e in led["entries"]:
+        key = {"merged": "merged_at", "closed": "closed_at"}.get(e.get("status"))
+        if not key or e.get(key) or not e.get("pr_url"):
+            continue
+        r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json", "mergedAt,closedAt"],
+                           text=True, capture_output=True)
+        if r.returncode != 0:
+            print(f"could not read {e['pr_url']}", file=sys.stderr)
+            continue
+        e[key] = json.loads(r.stdout).get("mergedAt" if key == "merged_at" else "closedAt")
+        changed = changed or bool(e[key])
+    if changed:
+        save(led)
+
+
+def fmt_duration(d):
+    hours = d.total_seconds() / 3600
+    return f"{hours:.1f} h" if hours < 48 else f"{hours / 24:.1f} days"
+
+
+def cmd_stats(led):
+    backfill_decided(led)
+    entries = led["entries"]
+    count = lambda *st: sum(1 for e in entries if e.get("status") in st)
+    prs = [e for e in entries if e.get("type") == "pr" and e.get("shipped_at")]
+    merged = [e for e in prs if e.get("status") == "merged"]
+    closed = [e for e in prs if e.get("status") == "closed"]
+    print(f"packages   {len(entries)}")
+    print(f"shipped    {len(prs)} PRs ({count('shipped', 'followup-ready')} open), "
+          f"{count('commented')} proposal comments")
+    print(f"merged     {len(merged)}")
+    print(f"closed     {len(closed)} without merge")
+    print(f"ready      {count('ready')} not published")
+    print(f"skipped    {count('skipped')}, dropped {count('dropped')}")
+    decided = len(merged) + len(closed)
+    if decided:
+        print(f"merge rate {len(merged) / decided:.0%} of decided PRs ({len(merged)}/{decided})")
+    else:
+        print("merge rate - (no PR merged or closed yet)")
+    waits = sorted(parse_time(e["merged_at"]) - parse_time(e["shipped_at"]) for e in merged if e.get("merged_at"))
+    if waits:
+        mid = len(waits) // 2
+        median = waits[mid] if len(waits) % 2 else (waits[mid - 1] + waits[mid]) / 2
+        print(f"time to merge  median {fmt_duration(median)} (fastest {fmt_duration(waits[0])}, "
+              f"slowest {fmt_duration(waits[-1])}, {len(waits)} PRs)")
+    else:
+        print("time to merge  - (no merge date known)")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -1021,6 +1079,8 @@ def main(argv):
         cmd_search(led, a[1:])
     elif c == "policy" and len(a) > 1:
         cmd_policy(a[1])
+    elif c == "stats":
+        cmd_stats(led)
     elif c == "today":
         cmd_today(a[1:])
     elif c == "blocklist":
