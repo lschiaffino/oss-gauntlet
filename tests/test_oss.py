@@ -703,6 +703,35 @@ class Stats(OssTest):
         self.assertIn("time to merge  - (no merge date known)", out)
 
 
+class Merged(OssTest):
+    def test_merged_lists_newest_first_and_skips_the_rest(self):
+        self.write_ledger([
+            {"id": "a", "type": "pr", "repo": "o/a", "status": "merged", "pr_url": "https://github.com/o/a/pull/3",
+             "title": "Fix a", "shipped_at": "2026-01-01T00:00:00+00:00", "merged_at": "2026-01-02T10:00:00Z"},
+            {"id": "b", "type": "pr", "repo": "o/b", "status": "merged", "pr_url": "https://github.com/o/b/pull/9",
+             "title": "Fix | b", "shipped_at": "2026-01-03T00:00:00+00:00", "merged_at": "2026-01-04T10:00:00Z"},
+            {"id": "c", "type": "pr", "repo": "o/c", "status": "shipped", "pr_url": "https://github.com/o/c/pull/1"},
+        ])
+        lines = self.oss("merged").stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("2026-01-04  o/b"))
+        self.assertIn("https://github.com/o/a/pull/3  Fix a", lines[1])
+
+        md = self.oss("merged", "--markdown").stdout.splitlines()
+        self.assertEqual(md[:2], ["| Merged | Repo | PR |", "|---|---|---|"])
+        self.assertEqual(md[2], "| 2026-01-04 | [o/b](https://github.com/o/b) | [#9](https://github.com/o/b/pull/9) Fix \\| b |")
+        self.assertEqual(len(md), 4)
+
+    def test_merged_fills_in_a_missing_date_from_github(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/a", "status": "merged", "pr_url": "A",
+                            "shipped_at": "2026-01-01T00:00:00+00:00"}])
+        self.rules([["pr view A", json.dumps({"mergedAt": "2026-01-05T00:00:00Z", "closedAt": None}), 0]])
+        self.assertTrue(self.oss("merged").stdout.startswith("2026-01-05"))
+
+    def test_merged_with_nothing_merged(self):
+        self.assertIn("no merged PRs yet", self.oss("merged").stdout)
+
+
 class Today(OssTest):
     def answer(self):
         return json.dumps({"data": {"viewer": {"login": "me", "contributionsCollection": {

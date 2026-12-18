@@ -24,7 +24,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 ## Reporting
 
 - [x] `oss stats`: shipped, merged, closed, skipped, merge rate, median time to merge
-- [ ] `oss merged --markdown`: the table of merged PRs, ready for a profile README or a post
+- [x] `oss merged --markdown`: the table of merged PRs, ready for a profile README or a post
 - [ ] `oss status --json`
 - [x] `oss today`: commits and PRs the GitHub user made today, from `contributionsCollection`
 

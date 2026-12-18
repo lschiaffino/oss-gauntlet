@@ -26,6 +26,7 @@
                           last 30 days, as `oss issue` does) and hide the ones someone else holds
   oss stats               shipped, merged, closed, skipped, merge rate and median time to merge
                           (fills in missing merge dates from GitHub and saves them)
+  oss merged [--markdown]  the merged PRs, newest first (--markdown: a table for a README or a post)
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded repos are listed but not counted
@@ -1045,6 +1046,27 @@ def cmd_stats(led):
         print("time to merge  - (no merge date known)")
 
 
+def cmd_merged(led, args):
+    backfill_decided(led)
+    merged = [e for e in led["entries"] if e.get("status") == "merged" and e.get("pr_url")]
+    merged.sort(key=lambda e: e.get("merged_at") or e.get("shipped_at") or "", reverse=True)
+    if not merged:
+        print("no merged PRs yet")
+        return
+    day = lambda e: (e.get("merged_at") or e.get("shipped_at") or "")[:10] or "-"
+    if "--markdown" not in args:
+        for e in merged:
+            print(f"{day(e)}  {e['repo']:40} {e['pr_url']}  {e.get('title', '')}")
+        return
+    cell = lambda t: str(t).replace("|", "\\|").replace("\n", " ")
+    print("| Merged | Repo | PR |")
+    print("|---|---|---|")
+    for e in merged:
+        number = e["pr_url"].rstrip("/").rsplit("/", 1)[-1]
+        title = f" {cell(e['title'])}" if e.get("title") else ""
+        print(f"| {day(e)} | [{e['repo']}](https://github.com/{e['repo']}) | [#{number}]({e['pr_url']}){title} |")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -1081,6 +1103,8 @@ def main(argv):
         cmd_policy(a[1])
     elif c == "stats":
         cmd_stats(led)
+    elif c == "merged":
+        cmd_merged(led, a[1:])
     elif c == "today":
         cmd_today(a[1:])
     elif c == "blocklist":
