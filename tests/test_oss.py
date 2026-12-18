@@ -1006,3 +1006,46 @@ class Policy(OssTest):
     def test_unknown_repo_fails(self):
         self.rules([["api graphql", json.dumps({"data": {"repo": None, "org": None}}), 0]])
         self.assertIn("could not read o/r", self.oss("policy", "o/r", ok=False).stderr)
+
+
+class InitTest(OssTest):
+    def test_init_creates_a_home_that_works(self):
+        target = os.path.join(self.home, "gauntlet")
+        out = self.oss("init", target).stdout
+        for rel in ("contributions/", "work/", "reports/", "RULES.md", "interests.yaml", "ledger.json"):
+            self.assertIn(f"created  {rel}", out)
+        link = os.path.join(target, "bin", "oss")
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.path.realpath(link), os.path.realpath(OSS))
+        with open(os.path.join(target, "ledger.json")) as f:
+            self.assertEqual(json.load(f), {"entries": []})
+        with open(os.path.join(ROOT, "template", "RULES.md")) as a, open(os.path.join(target, "RULES.md")) as b:
+            self.assertEqual(a.read(), b.read())
+        env = dict(self.env)
+        del env["OSS_HOME"]
+        r = subprocess.run([link, "status"], cwd=target, env=env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ledger is empty", r.stdout)
+
+    def test_init_twice_keeps_what_is_there(self):
+        target = os.path.join(self.home, "gauntlet")
+        self.oss("init", target)
+        with open(os.path.join(target, "interests.yaml"), "w") as f:
+            f.write("topics: {mine: {}}\n")
+        with open(os.path.join(target, "ledger.json"), "w") as f:
+            f.write('{"entries": [{"id": "x", "status": "ready"}]}\n')
+        out = self.oss("init", target).stdout
+        self.assertNotIn("created", out)
+        self.assertIn("kept     interests.yaml (already there)", out)
+        with open(os.path.join(target, "interests.yaml")) as f:
+            self.assertEqual(f.read(), "topics: {mine: {}}\n")
+        with open(os.path.join(target, "ledger.json")) as f:
+            self.assertEqual(json.load(f)["entries"][0]["id"], "x")
+
+    def test_init_defaults_to_the_current_directory(self):
+        target = os.path.join(self.home, "here")
+        os.makedirs(target)
+        r = subprocess.run([sys.executable, OSS, "init"], cwd=target, env=self.env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(target, "ledger.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "ledger.json")))

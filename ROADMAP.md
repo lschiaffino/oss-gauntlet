@@ -31,7 +31,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 
 ## Setup
 
-- [ ] `oss init`: create a home with the templates, an empty ledger and `bin/oss`
+- [x] `oss init`: create a home with the templates, an empty ledger and `bin/oss`
 - [ ] `oss doctor`: check gh login and scopes, `claude` on PATH, a valid ledger, the skill installed
 - [ ] Linux: a systemd timer and a cron line next to the launchd example
 - [ ] Package for `pipx install` with an `oss` entry point

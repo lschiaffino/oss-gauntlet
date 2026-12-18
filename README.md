@@ -54,12 +54,13 @@ Needs Claude Code, the [GitHub CLI](https://cli.github.com) signed in, Python 3 
 
 ```sh
 git clone https://github.com/lschiaffino/oss-gauntlet ~/oss-gauntlet
-mkdir ~/gauntlet && cd ~/gauntlet
-cp ~/oss-gauntlet/template/RULES.md ~/oss-gauntlet/template/interests.yaml .
-mkdir bin && ln -s ~/oss-gauntlet/bin/oss bin/oss
-echo '{"entries": []}' > ledger.json
+~/oss-gauntlet/bin/oss init ~/gauntlet
 ln -s ~/oss-gauntlet/skill/oss-gauntlet ~/.claude/skills/oss-gauntlet
 ```
+
+`oss init` copies `RULES.md` and `interests.yaml` from `template/`, writes an empty ledger,
+creates `contributions/`, `work/` and `reports/`, and links `bin/oss` to the CLI. It never
+overwrites a file that is already there, so it is safe to run again.
 
 Edit `interests.yaml` with your topics, then run it once by hand inside the home folder:
 
@@ -77,6 +78,7 @@ Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_re
 ## The CLI
 
 ```
+oss init [dir]          create a gauntlet home (templates, empty ledger, bin/oss)
 oss status              list contributions and the open-PR budget
 oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
                         then clean up forks
