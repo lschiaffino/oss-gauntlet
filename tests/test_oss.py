@@ -563,6 +563,38 @@ class Search(OssTest):
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertIn("fresh, languages: TypeScript", r.stdout)
 
+    def test_check_hides_issues_someone_else_holds(self):
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def detail(assignees=(), prs=(), comments=()):
+            return json.dumps({"data": {"repository": {"issue": {
+                "title": "t", "state": "OPEN", "createdAt": now, "url": "u", "body": "", "author": {"login": "x"},
+                "labels": {"nodes": []}, "assignees": {"nodes": [{"login": a} for a in assignees]},
+                "closedByPullRequestsReferences": {"nodes": [{"url": p, "state": "OPEN", "author": {"login": "z"}}
+                                                             for p in prs]},
+                "timelineItems": {"nodes": []},
+                "comments": {"nodes": [{"author": {"login": "y"}, "authorAssociation": "NONE", "createdAt": now,
+                                        "body": b} for b in comments]}}}}})
+        self.rules([
+            ["search issues", json.dumps([found("a/b", 1), found("a/b", 2), found("a/b", 3), found("a/b", 4)]), 0],
+            ["api graphql -F owner=a -F name=b -F number=1", detail(), 0],
+            ["api graphql -F owner=a -F name=b -F number=2", detail(assignees=["someone"]), 0],
+            ["api graphql -F owner=a -F name=b -F number=3", detail(prs=["https://github.com/a/b/pull/9"]), 0],
+            ["api graphql -F owner=a -F name=b -F number=4", "boom", 1],
+            ["api graphql", repo_answer(repo("a/b")), 0],
+        ])
+        r = self.oss("search", "games", "--check")
+        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#4", "a/b#1"])
+        self.assertIn("hidden 2 taken issues: ", r.stdout)
+        self.assertIn("1 assigned", r.stdout)
+        self.assertIn("1 open PR", r.stdout)
+
+    def test_without_check_issues_are_not_read(self):
+        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+                    ["api graphql", repo_answer(repo("a/b")), 0]])
+        r = self.oss("search", "games")
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("api graphql")]), 1)
+        self.assertNotIn("hidden", r.stdout)
+
     def test_fresh_takes_days_and_refuses_topics(self):
         self.rules([["search issues", "[]", 0]])
         self.oss("search", "--fresh", "--days", "1")

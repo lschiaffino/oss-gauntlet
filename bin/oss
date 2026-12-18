@@ -22,6 +22,8 @@
   oss search --fresh [--days N]
                           ring 2: the same labels in any repo, issues created in the last N days
                           (default 3), one search per language we can run, same filters
+  oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
+                          last 30 days, as `oss issue` does) and hide the ones someone else holds
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README (and the org's .github) and flag AI restrictions,
                           bans on co-author trailers, claim-first rules, CLA and DCO
@@ -622,9 +624,9 @@ def fresh_issues(since):
 
 
 def cmd_search(led, args):
-    usage = "usage: oss search [topic]... [--days N] | oss search --fresh [--days N]"
-    fresh = "--fresh" in args
-    args = [a for a in args if a != "--fresh"]
+    usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh [--days N] [--check]"
+    fresh, check = "--fresh" in args, "--check" in args
+    args = [a for a in args if a not in ("--fresh", "--check")]
     days = 3 if fresh else 14
     if "--days" in args:
         i = args.index("--days")
@@ -667,12 +669,31 @@ def cmd_search(led, args):
     stars = {r: m["stargazerCount"] for r, m in meta.items() if m}
     rows = sorted((i for i in found.values() if i["repo"] not in dropped),
                   key=lambda i: (-stars.get(i["repo"], 0), i["repo"].lower(), -i["number"]))
+    taken = {}
+    if check:
+        login = me(check=False)
+        for i in rows:
+            owner, name = i["repo"].split("/", 1)
+            issue, _ = fetch_issue(owner, name, i["number"])
+            if issue is None:
+                continue  # can't tell: keep it, `oss issue` will say more
+            free, _, blockers = issue_report(issue, [], login)  # open-PR body search skipped: search API budget
+            if not free:
+                taken[i["url"]] = blockers[0]
+        rows = [i for i in rows if i["url"] not in taken]
     for i in rows:
         print(f"{stars.get(i['repo'], 0):>6}  {i['repo']}#{i['number']}  {i['updatedAt'][:10]}  "
               f"{i['comments']}c  {i['title'][:80]}")
     kept = len({i["repo"] for i in rows})
     print(f"\n{len(rows)} issues in {kept} repos ({len(found)} found in {len(repos)} repos, "
           f"{len(dropped)} repos dropped, {scope})")
+    if check:
+        why_taken = {}
+        for why in taken.values():
+            kind = next((k for k in ("closed", "assigned", "open PR", "claimed", "offered") if k in why), "other")
+            why_taken[kind] = why_taken.get(kind, 0) + 1
+        print(f"  hidden {len(taken)} taken issues" + (": " if taken else "")
+              + ", ".join(f"{n} {w}" for w, n in sorted(why_taken.items(), key=lambda x: -x[1])))
     reasons = {}
     for why in dropped.values():
         reasons[why] = reasons.get(why, 0) + 1
@@ -758,16 +779,21 @@ def issue_report(issue, open_mentions, login, now_=None):
     return not blockers, lines, blockers
 
 
-def cmd_issue(ref):
-    owner, name, number = parse_issue_ref(ref)
+def fetch_issue(owner, name, number):
+    """(issue, error): the issue with its assignees, linked PRs and comments, or None and gh's error."""
     r = subprocess.run(["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}",
                         "-F", f"number={number}", "-f", f"query={ISSUE_DETAIL_QUERY}"], text=True, capture_output=True)
     try:
-        issue = json.loads(r.stdout)["data"]["repository"]["issue"]
+        return json.loads(r.stdout)["data"]["repository"]["issue"], ""
     except (ValueError, KeyError, TypeError):
-        issue = None
+        return None, (r.stderr or r.stdout).strip()
+
+
+def cmd_issue(ref):
+    owner, name, number = parse_issue_ref(ref)
+    issue, err = fetch_issue(owner, name, number)
     if not issue:
-        sys.exit(f"could not read {owner}/{name}#{number}: {r.stderr.strip()}")
+        sys.exit(f"could not read {owner}/{name}#{number}: {err}")
     m = subprocess.run(["gh", "pr", "list", "-R", f"{owner}/{name}", "--state", "open", "--search", f"{number} in:body",
                         "--json", "url,author,body"], text=True, capture_output=True)
     try:
