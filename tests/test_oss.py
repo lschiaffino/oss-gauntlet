@@ -286,8 +286,8 @@ FAKE_GIT = textwrap.dedent("""\
 """)
 
 
-class ShipEndToEnd(OssTest):
-    """ship with gh and git both faked: the commands it runs, in order, and what it records."""
+class FakeGitTest(OssTest):
+    """gh and git both faked: the commands ship runs, in order, and what it records."""
 
     def setUp(self):
         super().setUp()
@@ -306,6 +306,8 @@ class ShipEndToEnd(OssTest):
         with open(self.git_log) as f:
             return [line.split(": ", 1) for line in f.read().splitlines()]
 
+
+class ShipEndToEnd(FakeGitTest):
     def add_pr_package(self):
         d = os.path.dirname(self.package("a"))
         with open(os.path.join(d, "pr.md"), "w") as f:
@@ -356,6 +358,43 @@ class ShipEndToEnd(OssTest):
         self.assertIn("could not find the fork", r.stderr)
         self.assertFalse(any(a.startswith("push") for _, a in self.git_calls()))
         self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+
+
+class ShipFollowup(FakeGitTest):
+    def add_followup(self):
+        d = os.path.dirname(self.package("a", issue=7))
+        with open(os.path.join(d, "followup.md"), "w") as f:
+            f.write("Thanks, done.\n")
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "followup-ready", "issue": 7,
+                            "pr_url": "https://github.com/o/r/pull/9", "branch": "fix/1", "base": "main",
+                            "clone": "work/r", "dir": "contributions/a", "shipped_at": "2026-12-01T10:00:00Z",
+                            "last_push": "2026-12-01T10:00:00Z"}])
+        self.rules([["pr comment https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9#issuecomment-1\n", 0]])
+        return d
+
+    def test_followup_pushes_comments_and_archives_the_reply(self):
+        d = self.add_followup()
+        self.oss("ship", "a", "--yes")
+        self.assertEqual([a for _, a in self.git_calls() if not a.startswith(("log", "diff"))], ["push fork fix/1"])
+        self.assertEqual(self.gh_calls(), ["pr comment https://github.com/o/r/pull/9 --body-file "
+                                           + os.path.join(d, "followup.md")])
+        self.assertFalse(os.path.exists(os.path.join(d, "followup.md")))
+        archived = [n for n in os.listdir(d) if n.startswith("followup-")]
+        self.assertEqual(len(archived), 1, os.listdir(d))
+        with open(os.path.join(d, archived[0])) as f:
+            self.assertEqual(f.read(), "Thanks, done.\n")
+        e = self.ledger()["entries"][0]
+        self.assertEqual(e["status"], "shipped")
+        self.assertEqual(e["shipped_at"], "2026-12-01T10:00:00Z")
+        self.assertGreater(e["last_push"], "2026-12-01T10:00:00Z")
+
+    def test_a_failed_followup_push_posts_nothing(self):
+        d = self.add_followup()
+        self.env["FAKE_GIT_PUSH_FAILS"] = "1"
+        self.assertIn("failed: git push fork fix/1", self.oss("ship", "a", "--yes", ok=False).stderr)
+        self.assertEqual(self.gh_calls(), [])
+        self.assertTrue(os.path.exists(os.path.join(d, "followup.md")))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
 
 
 class ShipRecheck(OssTest):
