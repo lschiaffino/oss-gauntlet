@@ -822,9 +822,11 @@ def cmd_search(led, args):
             issue, _ = fetch_issue(owner, name, i["number"])
             if issue is None:
                 continue  # can't tell: keep it, `oss issue` will say more
-            free, _, blockers = issue_report(issue, [], login)  # open-PR body search skipped: search API budget
+            free, lines, blockers = issue_report(issue, [], login)  # open-PR body search skipped: search API budget
             if not free:
                 taken[i["url"]] = blockers[0]
+            elif any(l.startswith("note    claim first") for l in lines):
+                i["title"] = "[claim first] " + i["title"]
         rows = [i for i in rows if i["url"] not in taken]
     for i in rows:
         print(f"{stars.get(i['repo'], 0):>6}  {i['repo']}#{i['number']}  {i['updatedAt'][:10]}  "
@@ -873,6 +875,13 @@ OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer
                    r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
                    r"\b(is|would) a (PR|pull request) (be )?welcome", re.I)
 CLAIM_DAYS = 30
+# The issue tells contributors to claim it before starting ("Comment `/claim` here to get assigned"). Not taken,
+# but nobody should start before the bot or a maintainer assigns it. Also keeps the instruction itself, written by
+# the maintainer, from reading as a claim.
+CLAIM_FIRST = re.compile(r"\b(comment|reply|write|type|post)\b[^.\n]{0,20}`?/(claim|take|assign)\b`?[^.\n]*|"
+                         r"\b(get|be|being) (it )?assigned (first|before)[^.\n]*|"
+                         r"\bwait (to be|until (you are|you're)) assigned[^.\n]*|"
+                         r"\bask(ed)? to be assigned (first|before)[^.\n]*", re.I)
 
 
 def parse_issue_ref(ref):
@@ -914,6 +923,9 @@ def issue_report(issue, open_mentions, login, now_=None):
         if when < since or who.lower() == login:
             continue
         body = c.get("body") or ""
+        if c is opening and CLAIM_FIRST.search(body):
+            lines.append(f"note    claim first: \"{CLAIM_FIRST.search(body).group(0).strip()}\"")
+            body = CLAIM_FIRST.sub("", body)
         m = CLAIM.search(body)
         if m:
             lines.append(f"claim   {c['createdAt'][:10]} {who}: \"{m.group(0).strip()}\"")

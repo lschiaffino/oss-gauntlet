@@ -25,6 +25,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss policy`: tell a ban on AI without a human in the loop (kubetail) from plain mentions of agents (fewer false `ai-restriction` lines)
 - [x] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
 - [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
+- [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it
 
 ## Reporting
 

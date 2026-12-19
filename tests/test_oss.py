@@ -646,9 +646,9 @@ class Search(OssTest):
 
     def test_check_hides_issues_someone_else_holds(self):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        def detail(assignees=(), prs=(), comments=()):
+        def detail(assignees=(), prs=(), comments=(), body=""):
             return json.dumps({"data": {"repository": {"issue": {
-                "title": "t", "state": "OPEN", "createdAt": now, "url": "u", "body": "", "author": {"login": "x"},
+                "title": "t", "state": "OPEN", "createdAt": now, "url": "u", "body": body, "author": {"login": "x"},
                 "labels": {"nodes": []}, "assignees": {"nodes": [{"login": a} for a in assignees]},
                 "closedByPullRequestsReferences": {"nodes": [{"url": p, "state": "OPEN", "author": {"login": "z"}}
                                                              for p in prs]},
@@ -656,20 +656,23 @@ class Search(OssTest):
                 "comments": {"nodes": [{"author": {"login": "y"}, "authorAssociation": "NONE", "createdAt": now,
                                         "body": b} for b in comments]}}}}})
         self.rules([
-            ["search issues", json.dumps([found("a/b", 1), found("a/b", 2), found("a/b", 3), found("a/b", 4)]), 0],
+            ["search issues", json.dumps([found("a/b", n) for n in range(1, 6)]), 0],
             ["api graphql -F owner=a -F name=b -F number=1", detail(), 0],
             ["api graphql -F owner=a -F name=b -F number=2", detail(assignees=["someone"]), 0],
             ["api graphql -F owner=a -F name=b -F number=3", detail(prs=["https://github.com/a/b/pull/9"]), 0],
             ["api graphql -F owner=a -F name=b -F number=4", "boom", 1],
+            ["api graphql -F owner=a -F name=b -F number=5", detail(body="Comment /claim here to get assigned."), 0],
             ["api graphql", repo_answer(repo("a/b")), 0],
         ])
         r = self.oss("search", "games", "--check")
-        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#4", "a/b#1"])
+        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#5", "a/b#4", "a/b#1"])
+        self.assertIn("a/b#5", next(l for l in r.stdout.splitlines() if "[claim first]" in l))
+        self.assertEqual(r.stdout.count("[claim first]"), 1)
         self.assertIn("hidden 2 taken issues: ", r.stdout)
         self.assertIn("1 assigned", r.stdout)
         self.assertIn("1 open PR", r.stdout)
-        self.assertIn("check 1/4: a/b#4", r.stderr)
-        self.assertIn("check 4/4: a/b#1", r.stderr)
+        self.assertIn("check 1/5: a/b#5", r.stderr)
+        self.assertIn("check 5/5: a/b#1", r.stderr)
 
     def test_without_check_issues_are_not_read(self):
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
@@ -1004,6 +1007,28 @@ class Issue(OssTest):
         self.assertTrue(self.run_issue(issue_detail(body="Happy to send a PR.", author="me")).endswith("free\n"))
         for body in ("PR welcome!", "A PR was merged for the old version.", "Thanks, happy to help test."):
             self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
+
+    def test_an_issue_that_asks_to_claim_it_first_is_free_with_a_note(self):
+        # On 2026-12-19 a good first issue said "Comment `/claim` here to get assigned": the maintainer's own
+        # instruction must not read as a claim, and the run must know not to start before it is assigned.
+        for body in ("## How to contribute\n- Comment `/claim` here to get assigned (only `/claim` on the first line)",
+                     "To work on this, comment /claim here and wait to be assigned.",
+                     "Please get it assigned before opening a PR."):
+            out = self.run_issue(issue_detail(body=body))
+            self.assertTrue(out.strip().endswith("free"), out)
+            self.assertIn("note    claim first: ", out)
+            self.assertNotIn("claimed by", out)
+
+    def test_a_claim_after_the_instruction_still_counts(self):
+        out = self.run_issue(issue_detail(body="Comment `/claim` here to get assigned.",
+                                          comments=[("zed", 1, "/claim")]))
+        self.assertIn("claimed by zed", out)
+        self.assertIn("note    claim first", out)
+        self.assertNotIn("claimed by rep", out)
+
+    def test_plain_issues_get_no_claim_note(self):
+        for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release."):
+            self.assertNotIn("claim first", self.run_issue(issue_detail(body=body)), body)
 
     def test_accepts_an_issue_url(self):
         self.run_issue(issue_detail(), ref="https://github.com/o/r/issues/7")
