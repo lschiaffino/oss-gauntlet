@@ -846,6 +846,58 @@ class Today(OssTest):
         self.assertIn("gh api graphql failed", self.oss("today", ok=False).stderr)
 
 
+class Show(OssTest):
+    """`oss show` reads the package's commits and diff from its clone: a real git repo here, not a fake."""
+
+    def git(self, *args, cwd):
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@x", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+
+    def make_clone(self):
+        """origin with main (one file), cloned to work/r, with branch fix/1: one commit on top of origin/main."""
+        upstream = os.path.join(self.home, "upstream")
+        os.makedirs(upstream)
+        self.git("init", "-q", "-b", "main", cwd=upstream)
+        with open(os.path.join(upstream, "lib.py"), "w") as f:
+            f.write("def f():\n    return 1\n")
+        self.git("add", "lib.py", cwd=upstream)
+        self.git("commit", "-q", "-m", "init", cwd=upstream)
+        clone = os.path.join(self.home, "work", "r")
+        self.git("clone", "-q", upstream, clone, cwd=self.home)
+        self.git("checkout", "-q", "-b", "fix/1", cwd=clone)
+        with open(os.path.join(clone, "lib.py"), "a") as f:
+            f.write("\n\ndef g():\n    return 2\n")
+        self.git("commit", "-q", "-am", "Add g", cwd=clone)
+        self.git("checkout", "-q", "main", cwd=clone)  # show must not depend on the checked-out branch
+        return clone
+
+    def test_show_prints_commits_diff_stat_and_package_files(self):
+        self.make_clone()
+        self.oss("add", self.package("a", issue_url="https://github.com/o/r/issues/1"))
+        with open(os.path.join(self.home, "contributions", "a", "pr.md"), "w") as f:
+            f.write("Closes #1\n")
+        out = self.oss("show", "a").stdout
+        self.assertIn("# a  [ready]  https://github.com/o/r/issues/1", out)
+        self.assertRegex(out, r"(?m)^[0-9a-f]{7,} Add g$")
+        self.assertNotIn("init", out)  # only the branch's own commits
+        self.assertRegex(out, r"lib\.py \| 4 \+\+\+\+")
+        self.assertIn("1 file changed, 4 insertions(+)", out)
+        self.assertIn("----- gauntlet.md -----\nall green", out)
+        self.assertIn("----- pr.md -----\nCloses #1", out)
+        self.assertNotIn("comment.md", out)
+
+    def test_show_without_a_clone_prints_only_the_package(self):
+        self.oss("add", self.package("a"))
+        out = self.oss("show", "a").stdout
+        self.assertIn("----- gauntlet.md -----", out)
+        self.assertNotIn("file changed", out)
+
+    def test_show_unknown_id(self):
+        self.write_ledger([])
+        self.assertNotEqual(self.oss("show", "nope", ok=False).returncode, 0)
+
+
 class Schedule(unittest.TestCase):
     """scheduled/run_daily.sh is what launchd, systemd or cron start. claude is a fake that logs its arguments."""
 
