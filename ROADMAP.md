@@ -52,5 +52,5 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 ## Docs
 
 - [x] `docs/gates.md`: each gate, what evidence it records, real examples of failures it caught
-- [ ] `docs/ledger.md`: the ledger schema and every status
+- [x] `docs/ledger.md`: the ledger schema and every status
 - [ ] FAQ: maintainers who don't want AI PRs, CLAs, repos without tests
