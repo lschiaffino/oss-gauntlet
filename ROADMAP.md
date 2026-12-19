@@ -28,6 +28,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] Owner entries in the blocklist (`owner/*`): on 2026-12-19 `search --fresh` listed 20 issues of EschatiaLabs/localdive although the org's shared CONTRIBUTING (the reason EschatiaLabs/reevesagents is blocked) covers every repo
 - [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
 - [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it
+- [x] `oss issue`: claims in Portuguese and Spanish ("eu pego", "pego esta", "yo lo tomo"), and "comente **eu pego**" as a claim-first note (2026-12-19, two DeskcommCRM issues read as free)
 
 ## Reporting
 

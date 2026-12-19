@@ -1319,6 +1319,25 @@ class Issue(OssTest):
         self.assertIn("note    claim first", out)
         self.assertNotIn("claimed by rep", out)
 
+    def test_claims_and_claim_first_instructions_in_portuguese_and_spanish(self):
+        # On 2026-12-19 melgarafael/DeskcommCRM#6599 and #6665 read as free, but "eu pego" and "pego esta"
+        # had claimed them: the issue asks, in Portuguese, to comment "eu pego" to reserve it.
+        for body in ("eu pego", "pego esta", "Pego essa!", "Posso pegar essa issue?", "Vou pegar essa.",
+                     "Estou trabalhando nisso", "yo lo tomo", "¿Puedo tomar este issue?", "Me lo pueden asignar?",
+                     "Estoy trabajando en esto"):
+            self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+        body = "**Quer pegar?** Comente **eu pego** que a issue fica com você por 7 dias."
+        out = self.run_issue(issue_detail(body=body))
+        self.assertTrue(out.strip().endswith("free"), out)
+        self.assertIn("note    claim first: ", out)
+        out = self.run_issue(issue_detail(body="Comentá **yo lo tomo** y te la asignamos.",
+                                          comments=[("zed", 1, "yo lo tomo")]))
+        self.assertIn("note    claim first", out)
+        self.assertIn("claimed by zed", out)
+        self.assertNotIn("claimed by rep", out)
+        for body in ("O botão segue em português.", "Pego o valor do campo e salvo.", "Lo tomo como referencia."):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
+
     def test_plain_issues_get_no_claim_note(self):
         for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release.",
                      "The claim in the docs is wrong: the comment says to retry before failing."):

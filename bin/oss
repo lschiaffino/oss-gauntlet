@@ -891,7 +891,12 @@ ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 }"""
 CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|love) to (work on|take|tackle|pick)|"
                    r"i('?ll| will) (take|work on|pick|tackle)|can i (work on|take|pick)|"
-                   r"(please )?assign (this |it )?to me|picking (this|it) up)|(^|\s)/(take|claim|assign)\b", re.I)
+                   r"(please )?assign (this |it )?to me|picking (this|it) up)|(^|\s)/(take|claim|assign)\b|"
+                   # Portuguese and Spanish ("eu pego" is how melgarafael/DeskcommCRM reserves an issue)
+                   r"\beu (pego|fico com)\b|\bpego (esta|essa|este|esse)\b|\b(posso|quero|vou) pegar\b|"
+                   r"\bestou trabalhando ni?(sso|ssa|sto|sta)\b|\byo (me )?(lo|la) (tomo|agarro)\b|"
+                   r"\b(puedo|quiero) tomar\b|\bme (lo|la) (pueden|puedes|podés|podrían) asignar|"
+                   r"\bestoy trabajando en (esto|este|esta|eso)\b|\basígna(me)?(lo|la)\b", re.I)
 OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer|make|raise|put up|contribute|"
                    r"have a go at|take a stab at|work on)( up)? (a |the )?(PR|pull request|patch|fix)|"
                    r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
@@ -905,7 +910,8 @@ CLAIM_FIRST = re.compile(r"\b(comment|reply|write|type|post)\b[^.\n]{0,20}`?/(cl
                          r"\bwait (to be|until (you are|you're)) assigned[^.\n]*|"
                          r"\bask(ed)? to be assigned (first|before)[^.\n]*|"
                          r"\b(comment|reply) (here )?to (claim|be assigned|get assigned)[^.\n]*|"
-                         r"\bclaim (it|this|this issue) (here |first |in a comment )?(and|before|to get)[^.\n]*", re.I)
+                         r"\bclaim (it|this|this issue) (here |first |in a comment )?(and|before|to get)[^.\n]*|"
+                         r"\bcoment(e|a|á)\b[^.\n]{0,20}(eu pego|yo lo tomo)[^.\n]*", re.I)
 
 
 def parse_issue_ref(ref):
