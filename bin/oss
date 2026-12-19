@@ -1246,7 +1246,7 @@ def cmd_init(args):
           f"  cd {target} && claude \"/oss-gauntlet\"")
 
 
-STATUSES = ("ready", "shipped", "followup-ready", "merged", "closed", "skipped", "dropped")
+STATUSES = ("ready", "shipped", "commented", "followup-ready", "merged", "closed", "skipped", "dropped")
 
 
 def ledger_problems():

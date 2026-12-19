@@ -1549,6 +1549,18 @@ class DoctorTest(OssTest):
         self.assertIn("fail  ledger: b: missing repo", out)
         self.assertIn("fail  ledger: b: unknown status 'lost'", out)
 
+    def test_a_shipped_proposal_comment_is_a_valid_status(self):
+        # ship of a type: comment package records status "commented"; doctor used to reject it
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        with open(os.path.join(self.home, "ledger.json"), "w") as f:
+            json.dump({"entries": [
+                {"id": "c", "type": "comment", "repo": "o/r", "status": "commented", "comment_url": "u"},
+            ]}, f)
+        out = self.doctor()
+        self.assertIn("ok    ledger.json valid (1 entries)", out)
+        self.assertNotIn("unknown status", out)
+
     def test_broken_ledger_json(self):
         self.rules([["auth status", AUTH_OK, 0]])
         self.install_skill()
