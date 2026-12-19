@@ -35,6 +35,7 @@ It runs on [Claude Code](https://claude.com/claude-code). In its first month it 
 
 Every gate writes its evidence to `contributions/<id>/gauntlet.md`, and `bin/oss ship`
 refuses to publish a package without it.
+[`docs/gates.md`](docs/gates.md) has each gate's evidence and real failures it caught.
 
 ## Guard rails
 
