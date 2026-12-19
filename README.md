@@ -37,6 +37,7 @@ Every gate writes its evidence to `contributions/<id>/gauntlet.md`, and `bin/oss
 refuses to publish a package without it.
 [`docs/gates.md`](docs/gates.md) has each gate's evidence and real failures it caught.
 [`docs/ledger.md`](docs/ledger.md) has the ledger fields, every status and what reads them.
+[`docs/faq.md`](docs/faq.md) covers AI policies, CLAs, claim-first repos, repos without tests and failing CI.
 
 ## Guard rails
 
