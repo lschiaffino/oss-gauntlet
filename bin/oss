@@ -881,7 +881,9 @@ CLAIM_DAYS = 30
 CLAIM_FIRST = re.compile(r"\b(comment|reply|write|type|post)\b[^.\n]{0,20}`?/(claim|take|assign)\b`?[^.\n]*|"
                          r"\b(get|be|being) (it )?assigned (first|before)[^.\n]*|"
                          r"\bwait (to be|until (you are|you're)) assigned[^.\n]*|"
-                         r"\bask(ed)? to be assigned (first|before)[^.\n]*", re.I)
+                         r"\bask(ed)? to be assigned (first|before)[^.\n]*|"
+                         r"\b(comment|reply) (here )?to (claim|be assigned|get assigned)[^.\n]*|"
+                         r"\bclaim (it|this|this issue) (here |first |in a comment )?(and|before|to get)[^.\n]*", re.I)
 
 
 def parse_issue_ref(ref):

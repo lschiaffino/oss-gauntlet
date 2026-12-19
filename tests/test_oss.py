@@ -1083,7 +1083,9 @@ class Issue(OssTest):
         # instruction must not read as a claim, and the run must know not to start before it is assigned.
         for body in ("## How to contribute\n- Comment `/claim` here to get assigned (only `/claim` on the first line)",
                      "To work on this, comment /claim here and wait to be assigned.",
-                     "Please get it assigned before opening a PR."):
+                     "Please get it assigned before opening a PR.",
+                     "Comment to claim it and a maintainer will assign it to you.",
+                     "Claim it here and wait for a maintainer to assign you."):
             out = self.run_issue(issue_detail(body=body))
             self.assertTrue(out.strip().endswith("free"), out)
             self.assertIn("note    claim first: ", out)
@@ -1097,7 +1099,8 @@ class Issue(OssTest):
         self.assertNotIn("claimed by rep", out)
 
     def test_plain_issues_get_no_claim_note(self):
-        for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release."):
+        for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release.",
+                     "The claim in the docs is wrong: the comment says to retry before failing."):
             self.assertNotIn("claim first", self.run_issue(issue_detail(body=body)), body)
 
     def test_accepts_an_issue_url(self):
