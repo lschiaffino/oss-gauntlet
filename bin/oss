@@ -58,6 +58,7 @@ Environment:
   OSS_TODAY_EXCLUDE  comma-separated repos `today` never counts (ex. a repo that commits on its own).
   OSS_BOTS       extra comma-separated logins whose PR comments `sync` ignores (it already
                  ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
+  OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
 """
 import json
@@ -352,7 +353,7 @@ def ensure_fork(e, clone):
         fork = my_fork(e["repo"])
         if fork:
             break
-        time.sleep(3)
+        time.sleep(float(os.environ.get("OSS_FORK_WAIT", "3")))
     if not fork:
         sys.exit("could not find the fork")
     remotes = sh(["git", "remote"], cwd=clone).split()

@@ -272,6 +272,92 @@ class ShipGuards(OssTest):
         self.assertEqual((e["status"], e["comment_url"]), ("commented", "https://github.com/o/r/issues/7#issuecomment-1"))
 
 
+FAKE_GIT = textwrap.dedent("""\
+    #!/usr/bin/env python3
+    import os, sys
+    args = " ".join(sys.argv[1:])
+    with open(os.environ["FAKE_GIT_LOG"], "a") as f:
+        f.write(os.getcwd() + ": " + args + "\\n")
+    if args == "remote":
+        print(os.environ.get("FAKE_GIT_REMOTES", "origin").replace(",", "\\n"))
+    if args.startswith("push") and os.environ.get("FAKE_GIT_PUSH_FAILS"):
+        sys.stderr.write("rejected\\n")
+        sys.exit(1)
+""")
+
+
+class ShipEndToEnd(OssTest):
+    """ship with gh and git both faked: the commands it runs, in order, and what it records."""
+
+    def setUp(self):
+        super().setUp()
+        git = os.path.join(self.home, "fakebin", "git")
+        with open(git, "w") as f:
+            f.write(FAKE_GIT)
+        os.chmod(git, 0o755)
+        self.git_log = os.path.join(self.home, "git.log")
+        self.env["FAKE_GIT_LOG"] = self.git_log
+        self.clone = os.path.realpath(os.path.join(self.home, "work", "r"))
+        os.makedirs(self.clone)
+
+    def git_calls(self):
+        if not os.path.exists(self.git_log):
+            return []
+        with open(self.git_log) as f:
+            return [line.split(": ", 1) for line in f.read().splitlines()]
+
+    def add_pr_package(self):
+        d = os.path.dirname(self.package("a"))
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("Closes #7\n")
+        self.oss("add", os.path.join(d, "meta.json"))
+        self.rules([["repo fork o/r --clone=false", "", 0],
+                    ["api repos/o/r/forks", "me/r\n", 0],
+                    ["pr create", "https://github.com/o/r/pull/12\n", 0]])
+        return d
+
+    def test_ship_forks_pushes_and_opens_the_pr(self):
+        d = self.add_pr_package()
+        out = self.oss("ship", "a", "--yes").stdout
+        gh = [c for c in self.gh_calls() if not c.startswith("api graphql")]
+        self.assertEqual(gh[0], "repo fork o/r --clone=false")
+        self.assertTrue(gh[1].startswith("api repos/o/r/forks --paginate --jq"), gh[1])
+        self.assertIn('select(.owner.login=="me")', gh[1])
+        self.assertEqual(gh[2], "pr create -R o/r --head me:fix/1 --base main --title Fix --body-file "
+                                + os.path.join(d, "pr.md"))
+        git = [a for cwd, a in self.git_calls() if not a.startswith(("log", "diff"))]
+        self.assertEqual(git, ["remote", "remote add fork https://github.com/me/r.git", "push -u fork fix/1"])
+        self.assertEqual({os.path.realpath(cwd) for cwd, _ in self.git_calls()}, {self.clone})
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["status"], e["pr_url"]), ("shipped", "https://github.com/o/r/pull/12"))
+        self.assertTrue(e["shipped_at"] and e["last_push"])
+        self.assertIn("done: https://github.com/o/r/pull/12", out)
+
+    def test_ship_points_an_existing_fork_remote_at_the_fork(self):
+        self.add_pr_package()
+        self.env["FAKE_GIT_REMOTES"] = "origin,fork"
+        self.oss("ship", "a", "--yes")
+        self.assertIn("remote set-url fork https://github.com/me/r.git", [a for _, a in self.git_calls()])
+        self.assertNotIn("remote add fork https://github.com/me/r.git", [a for _, a in self.git_calls()])
+
+    def test_a_failed_push_opens_no_pr_and_keeps_the_package_ready(self):
+        self.add_pr_package()
+        self.env["FAKE_GIT_PUSH_FAILS"] = "1"
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("failed: git push -u fork fix/1", r.stderr)
+        self.assertFalse(any(c.startswith("pr create") for c in self.gh_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+
+    def test_ship_stops_when_the_fork_never_shows_up(self):
+        self.add_pr_package()
+        self.rules([["repo fork", "", 0], ["api repos/o/r/forks", "", 0]])
+        self.env["OSS_FORK_WAIT"] = "0"
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("could not find the fork", r.stderr)
+        self.assertFalse(any(a.startswith("push") for _, a in self.git_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+
+
 class ShipRecheck(OssTest):
     def test_ship_refuses_when_the_issue_was_closed(self):
         self.oss("add", self.package("a", issue=7))

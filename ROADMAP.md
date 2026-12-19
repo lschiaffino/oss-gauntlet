@@ -44,7 +44,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 
 ## Tests
 
-- [ ] `ship` of a PR end to end with a fake git (fork, push, `gh pr create` arguments)
+- [x] `ship` of a PR end to end with a fake git (fork, push, `gh pr create` arguments)
 - [ ] `ship` of a follow-up: push, comment, `followup.md` archived
 - [x] `show` with a real temporary git repo
 
