@@ -43,6 +43,7 @@
                           (contributionsCollection); excluded repos are listed but not counted
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
+                          (<owner>/* blocks every repo of an owner, for org-wide policies)
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README (and the org's .github) and flag AI restrictions,
                           bans on co-author trailers, claim-first rules, CLA and DCO
@@ -169,10 +170,28 @@ def blocklist():
     return out
 
 
+def blocked_reason(repo, blocked):
+    """The blocklist reason that covers repo, or None.
+
+    blocked maps lowercased entries to reasons. An entry is a repo (`owner/name`) or a whole
+    owner (`owner/*`), for orgs whose shared CONTRIBUTING or .github policy applies to every repo.
+    """
+    repo = repo.lower()
+    for key in (repo, repo.split("/", 1)[0] + "/*"):
+        if key in blocked:
+            return blocked[key] or "no reason given"
+    return None
+
+
+def blocked_entries():
+    """The blocklist as {lowercased entry: reason}, ready for blocked_reason()."""
+    return {r.lower(): why for r, why in blocklist().items()}
+
+
 def blocklist_add(repo, reason):
     """Append a blocklist entry with today's date to interests.json or interests.yaml."""
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        sys.exit(f"not a repo: {repo} (expected owner/name)")
+    if not re.fullmatch(r"[\w.-]+/([\w.-]+|\*)", repo):
+        sys.exit(f"not a repo: {repo} (expected owner/name, or owner/* for a whole owner)")
     if not reason.strip():
         sys.exit("a reason is required: oss blocklist add <owner/name> \"reason\"")
     if repo.lower() in {r.lower() for r in blocklist()}:
@@ -380,9 +399,9 @@ def cmd_ship(led, cid, yes):
         sys.exit(f"{cid} is '{e['status']}', nothing to publish")
     if not os.path.exists(os.path.join(d, "gauntlet.md")):
         sys.exit("gauntlet.md is missing: nothing ships without the gate evidence")
-    blocked = {r.lower(): why for r, why in blocklist().items()}
-    if e["status"] == "ready" and e["repo"].lower() in blocked:
-        sys.exit(f"{e['repo']} is in the blocklist: {blocked[e['repo'].lower()] or 'no reason given'}")
+    why = blocked_reason(e["repo"], blocked_entries())
+    if e["status"] == "ready" and why:
+        sys.exit(f"{e['repo']} is in the blocklist: {why}")
     if e["status"] == "ready" and e["type"] == "pr":
         if len(open_prs(led)) >= MAX_OPEN:
             sys.exit(f"{MAX_OPEN} PRs are already waiting for review; wait before opening another")
@@ -613,7 +632,7 @@ def repo_flags(repo, blocked, now_=None):
     now_ = now_ or datetime.now(timezone.utc)
     lo, hi = int(os.environ.get("OSS_MIN_STARS", "200")), int(os.environ.get("OSS_MAX_STARS", "60000"))
     flags = []
-    if repo["nameWithOwner"].lower() in blocked:
+    if blocked_reason(repo["nameWithOwner"], blocked):
         flags.append("blocklisted")
     if repo.get("isArchived"):
         flags.append("archived")
@@ -634,7 +653,7 @@ def cmd_repos(args):
     names = repo_names(args)
     if not names:
         sys.exit("usage: oss repos <owner/name>... (or - to read them from stdin)")
-    blocked = {r.lower() for r in blocklist()}
+    blocked = blocked_entries()
     found = fetch_repos(names)
     rows = []
     for n in names:
@@ -796,12 +815,12 @@ def cmd_search(led, args):
         selected = {k: every[k] for k in (args or every)}
         found, scope = search_issues(selected, since), f"topics: {', '.join(selected)}, updated since {since}"
 
-    blocked = {r.lower() for r in blocklist()}
+    blocked = blocked_entries()
     active = {e["repo"].lower() for e in led["entries"] if e.get("status") in ACTIVE and e.get("repo")}
     repos = sorted({i["repo"] for i in found.values()}, key=str.lower)
     dropped = {}
     for r in repos:
-        if r.lower() in blocked:
+        if blocked_reason(r, blocked):
             dropped[r] = "blocklisted"
         elif r.lower() in active:
             dropped[r] = "we have a package open there"

@@ -25,6 +25,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss search --check`: run `oss issue` on each result and hide the taken ones (on 2026-12-17 nearly every fresh issue had a PR within hours)
 - [x] `oss policy`: tell a ban on AI without a human in the loop (kubetail) from plain mentions of agents (fewer false `ai-restriction` lines)
 - [x] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
+- [x] Owner entries in the blocklist (`owner/*`): on 2026-12-19 `search --fresh` listed 20 issues of EschatiaLabs/localdive although the org's shared CONTRIBUTING (the reason EschatiaLabs/reevesagents is blocked) covers every repo
 - [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
 - [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it
 

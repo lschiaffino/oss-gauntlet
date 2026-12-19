@@ -214,6 +214,27 @@ class ShipGuards(OssTest):
         r = self.oss("ship", "a", "--yes", ok=False)
         self.assertIn("o/r is in the blocklist: no reason given", r.stderr)
 
+    def test_ship_refuses_every_repo_of_a_blocklisted_owner(self):
+        self.write_interests("""\
+            blocklist:
+              - repo: O/*
+                reason: org CONTRIBUTING bans AI trailers
+            """)
+        self.oss("add", self.package("a", repo="o/anything"))
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("o/anything is in the blocklist: org CONTRIBUTING bans AI trailers", r.stderr)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_an_owner_entry_does_not_block_a_similar_owner(self):
+        self.write_interests("""\
+            blocklist:
+              - repo: o/*
+                reason: org policy
+            """)
+        self.oss("add", self.package("a", repo="oo/r"))
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("cancelled", r.stderr)
+
     def test_a_repo_only_named_outside_the_blocklist_can_ship(self):
         self.write_interests("""\
             topics:
@@ -769,6 +790,18 @@ class Search(OssTest):
         self.assertIn("search 1/14: TypeScript [good first issue], 0 issues so far", r.stderr)
         self.assertIn("search 14/14: Ruby [help wanted], 2 issues so far", r.stderr)
 
+    def test_fresh_drops_every_repo_of_a_blocklisted_owner(self):
+        with open(os.path.join(self.home, "interests.yaml"), "a") as f:
+            f.write("  - repo: badorg/*\n    reason: org-wide AI ban\n")
+        self.rules([
+            ["search issues", json.dumps([found("a/b", 1), found("badorg/new-repo", 2), found("badorg2/x", 3)]), 0],
+            ["api graphql", repo_answer(repo("a/b", stars=300), repo("badorg2/x", stars=300)), 0],
+        ])
+        r = self.oss("search", "--fresh")
+        self.assertEqual(sorted(l.split()[1] for l in r.stdout.splitlines() if "#" in l), ["a/b#1", "badorg2/x#3"])
+        self.assertIn("dropped 1: blocklisted", r.stdout)
+        self.assertFalse(any("badorg/new-repo" in c for c in self.gh_calls() if c.startswith("api graphql")))
+
     def test_check_hides_issues_someone_else_holds(self):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         def detail(assignees=(), prs=(), comments=(), body=""):
@@ -837,6 +870,15 @@ class Blocklist(OssTest):
         self.assertIn("new/two", out)
         self.assertIn("AI_POLICY bans agents: see line 9", out)
         self.assertIn("old/one", out)
+
+    def test_add_takes_a_whole_owner(self):
+        self.write("interests.yaml", "blocklist: []\n")
+        r = self.oss("blocklist", "add", "Org/*", "org CONTRIBUTING bans AI")
+        self.assertIn("Org/* added to the blocklist", r.stdout)
+        self.assertIn("  - repo: Org/*\n", self.read("interests.yaml"))
+        self.assertIn("Org/*", self.oss("blocklist").stdout)
+        r = self.oss("blocklist", "add", "Org/*x", "typo", ok=False)
+        self.assertIn("not a repo: Org/*x", r.stderr)
 
     def test_add_creates_the_list_when_missing_or_empty(self):
         self.write("interests.yaml", "github_user: me\n")

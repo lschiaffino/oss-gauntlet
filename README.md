@@ -46,6 +46,7 @@ The limits live in [`template/RULES.md`](template/RULES.md) and in `bin/oss` its
 - right before publishing, the issue must still be open, unassigned and without a linked PR
   by someone else
 - a blocklist for repos that don't want AI contributions, and for repos that closed one of ours
+  (`owner/*` blocks every repo of an owner whose shared policy bans them)
 - every PR says it was made with an AI agent and lists the commands it was tested with
 - forks are deleted once nothing of ours is open in that repo
 
