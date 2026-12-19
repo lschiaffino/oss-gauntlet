@@ -846,6 +846,76 @@ class Today(OssTest):
         self.assertIn("gh api graphql failed", self.oss("today", ok=False).stderr)
 
 
+class Schedule(unittest.TestCase):
+    """scheduled/run_daily.sh is what launchd, systemd or cron start. claude is a fake that logs its arguments."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.home = os.path.join(t, "home")
+        self.oss_home = os.path.join(t, "gauntlet")
+        os.makedirs(os.path.join(self.home, ".local", "bin"))  # first on the script's PATH
+        os.makedirs(os.path.join(self.oss_home, "reports"))
+        self.calls = os.path.join(t, "claude.log")
+        fake = os.path.join(self.home, ".local", "bin", "claude")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nprintf "%s\\n" "$@" >> "$FAKE_CLAUDE_LOG"\necho done\n')
+        os.chmod(fake, 0o755)
+        self.env = dict(os.environ, HOME=self.home, OSS_HOME=self.oss_home, TMPDIR=t, OSS_NOTIFY="0",
+                        FAKE_CLAUDE_LOG=self.calls)
+        self.day = time.strftime("%Y-%m-%d")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_daily(self):
+        r = subprocess.run([os.path.join(ROOT, "scheduled", "run_daily.sh")], env=self.env,  # by its shebang
+                           text=True, capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if not os.path.exists(self.calls):
+            return ""
+        with open(self.calls) as f:
+            return f.read()
+
+    def test_runs_claude_once_and_logs_the_run(self):
+        args = self.run_daily()
+        self.assertIn("/oss-gauntlet", args)
+        self.assertIn(f"reports/{self.day}.md", args)
+        self.assertIn("--permission-mode", args)
+        with open(os.path.join(self.oss_home, "logs", f"{self.day}.log")) as f:
+            self.assertEqual(f.read().strip(), "done")
+        with open(os.path.join(self.oss_home, "logs", "scheduler.log")) as f:
+            self.assertRegex(f.read(), r"start\n.*end rc=0\n$")
+
+    def test_skips_a_day_that_has_its_report(self):
+        open(os.path.join(self.oss_home, "reports", f"{self.day}.md"), "w").close()
+        self.assertEqual(self.run_daily(), "")
+
+    def test_skips_while_another_run_holds_the_lock(self):
+        with open(os.path.join(self.tmp.name, "oss-gauntlet.lock"), "w") as f:
+            f.write(str(os.getpid()))
+        self.assertEqual(self.run_daily(), "")
+
+    def test_scheduler_examples_point_at_the_script(self):
+        d = os.path.join(ROOT, "scheduled")
+
+        def read(name):
+            with open(os.path.join(d, name)) as f:
+                return f.read()
+        for name in ("oss-gauntlet.plist.example", "oss-gauntlet.service.example", "crontab.example"):
+            self.assertIn("/scheduled/run_daily.sh", read(name), name)
+            self.assertIn("OSS_HOME", read(name), name)
+        # Linux machines often have no zsh: the script must not need it.
+        self.assertEqual(read("run_daily.sh").splitlines()[0], "#!/usr/bin/env bash")
+        timer = read("oss-gauntlet.timer.example")
+        self.assertRegex(timer, r"(?m)^OnCalendar=\S")
+        self.assertRegex(timer, r"(?m)^Persistent=true$")
+        self.assertIn("WantedBy=timers.target", timer)
+        cron = [l for l in read("crontab.example").splitlines() if l and not l.startswith("#")]
+        self.assertEqual(len(cron), 1)
+        self.assertRegex(cron[0], r"^(\S+ ){5}OSS_HOME=\S+ \S+/run_daily\.sh$")
+
+
 class Roadmap(unittest.TestCase):
     """ROADMAP.md is what each scheduled run takes its next item from. On 2026-12-18 a commit
     emptied it by accident and nothing failed; the next run found no item to take."""

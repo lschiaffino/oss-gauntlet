@@ -1,0 +1,11 @@
+# systemd user timer (Linux): starts oss-gauntlet.service every day at 08:00.
+# Persistent=true runs a missed day at the next boot; run_daily.sh skips a day that already has its report.
+[Unit]
+Description=oss-gauntlet daily run at 08:00
+
+[Timer]
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

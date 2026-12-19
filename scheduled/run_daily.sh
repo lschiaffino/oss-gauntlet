@@ -1,5 +1,6 @@
-#!/bin/zsh
-# Runs the gauntlet once a day, headless. Point launchd (macOS) or cron (Linux) at this file.
+#!/usr/bin/env bash
+# Runs the gauntlet once a day, headless. Point launchd (macOS), a systemd timer or cron at this file
+# (examples next to it). bash, not zsh: Linux machines often don't have zsh.
 # Skips the day if today's report already exists, and never runs twice at once.
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -30,9 +31,13 @@ Finish by writing reports/$DAY.md and repeating the report as the last message."
 RC=$?
 echo "$(date) end rc=$RC" >> "$LOGDIR/scheduler.log"
 
-if command -v osascript >/dev/null; then
-  MSG="Run finished (rc=$RC). reports/$DAY.md"
-  grep -q "github.com/.*/pull/" "$OSS_HOME/reports/$DAY.md" 2>/dev/null && MSG="A contribution was published. reports/$DAY.md"
+MSG="Run finished (rc=$RC). reports/$DAY.md"
+grep -q "github.com/.*/pull/" "$OSS_HOME/reports/$DAY.md" 2>/dev/null && MSG="A contribution was published. reports/$DAY.md"
+if [ "${OSS_NOTIFY:-1}" = 0 ]; then
+  :  # notifications off (tests, servers)
+elif command -v osascript >/dev/null; then
   osascript -e "display notification \"$MSG\" with title \"oss-gauntlet\"" 2>/dev/null
+elif command -v notify-send >/dev/null; then
+  notify-send oss-gauntlet "$MSG" 2>/dev/null
 fi
 exit 0

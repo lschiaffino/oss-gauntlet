@@ -1,0 +1,11 @@
+# systemd user service (Linux). Copy this and oss-gauntlet.timer.example to
+# ~/.config/systemd/user/oss-gauntlet.service and oss-gauntlet.timer, replace the two paths, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now oss-gauntlet.timer
+# To keep it running while you are logged out: loginctl enable-linger "$USER"
+[Unit]
+Description=oss-gauntlet daily run
+
+[Service]
+Type=oneshot
+Environment=OSS_HOME=/path/to/your/gauntlet-home
+ExecStart=/path/to/oss-gauntlet/scheduled/run_daily.sh

@@ -71,8 +71,10 @@ Edit `interests.yaml` with your topics, then run it once by hand inside the home
 claude "/oss-gauntlet"
 ```
 
-To run it every day, use `scheduled/run_daily.sh` with launchd
-(`scheduled/oss-gauntlet.plist.example`) or cron, with `OSS_HOME` set. To let the headless
+To run it every day, point a scheduler at `scheduled/run_daily.sh` with `OSS_HOME` set:
+launchd on macOS (`scheduled/oss-gauntlet.plist.example`), a systemd user timer on Linux
+(`scheduled/oss-gauntlet.service.example` and `.timer.example`), or cron
+(`scheduled/crontab.example`). Each file says where to copy it. To let the headless
 run publish, allow `Bash(bin/oss ship:*)` in your Claude Code permissions. Without it, the
 run leaves the package `ready` and writes the ship command in the report.
 

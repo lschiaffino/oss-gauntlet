@@ -1,0 +1,2 @@
+# cron (Linux or macOS): add with `crontab -e`, replacing the two paths. Every day at 08:00.
+0 8 * * * OSS_HOME=/path/to/your/gauntlet-home /path/to/oss-gauntlet/scheduled/run_daily.sh
