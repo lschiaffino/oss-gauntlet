@@ -13,7 +13,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] A test that fails when `ROADMAP.md` loses its items (on 2026-12-18 a commit emptied it by accident and the next run found nothing to take)
 - [x] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
 - [x] `oss add` validates `meta.json` per type (`pr` needs branch, base, clone, title; `comment` needs issue and issue_url)
-- [ ] A cheap recheck of the issue between gates (`oss issue` after the build, before the cold review): on 2026-12-19 another PR for harehare/mq#3264 opened while our Rust build and gates ran (1.5 h), and the green package was thrown away
+- [x] A cheap recheck of the issue between gates (`oss issue` after the build, before the cold review): on 2026-12-19 another PR for harehare/mq#3264 opened while our Rust build and gates ran (1.5 h), and the green package was thrown away
 
 ## Finding work
 

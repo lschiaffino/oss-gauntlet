@@ -20,9 +20,11 @@
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
-  oss issue <o/r#N>       is the issue free? assignees, linked PRs, open PRs that mention it,
+  oss issue <o/r#N|id>    is the issue free? assignees, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take) or offers ("happy to send
-                          a PR", also in the issue itself) in the last 30 days
+                          a PR", also in the issue itself) in the last 30 days. Given a package
+                          id, checks the issue in contributions/<id>/meta.json (run it between
+                          gates). Exits 1 when the issue is taken
   oss search [topic]... [--days N]
                           run the `good first issue` / `help wanted` searches of every topic in
                           interests.yaml (terms and seed repos), drop repos that fail the repo
@@ -948,7 +950,22 @@ def fetch_issue(owner, name, number):
         return None, (r.stderr or r.stdout).strip()
 
 
+def package_issue_ref(cid):
+    """owner/name#N of the issue a package in contributions/<cid>/ works on, or None."""
+    path = os.path.join(HOME, "contributions", cid, "meta.json")
+    if "/" in cid or not os.path.exists(path):
+        return None
+    with open(path) as f:
+        meta = json.load(f)
+    number = issue_number(meta)
+    if not number or "/" not in meta.get("repo", ""):
+        sys.exit(f"{path} has no repo and issue to check")
+    return f"{meta['repo']}#{number}"
+
+
 def cmd_issue(ref):
+    """Print whether the issue is free; exit 1 when someone else holds it, so a run can gate on it."""
+    ref = package_issue_ref(ref) or ref
     owner, name, number = parse_issue_ref(ref)
     issue, err = fetch_issue(owner, name, number)
     if not issue:
@@ -967,6 +984,8 @@ def cmd_issue(ref):
     for line in lines:
         print("  " + line)
     print("free" if free else "taken: " + "; ".join(blockers))
+    if not free:
+        sys.exit(1)
 
 
 POLICY_FILES = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "CONTRIBUTING.rst",

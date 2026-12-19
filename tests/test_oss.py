@@ -1076,7 +1076,9 @@ def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=
 class Issue(OssTest):
     def run_issue(self, answer, mentions="[]", ref="o/r#7"):
         self.rules([["api graphql", answer, 0], ["pr list -R o/r", mentions, 0]])
-        return self.oss("issue", ref).stdout
+        r = self.oss("issue", ref, ok=False)
+        self.assertEqual(r.returncode, 0 if r.stdout.strip().endswith("free") else 1, r.stderr)
+        return r.stdout
 
     def test_a_quiet_open_issue_is_free(self):
         out = self.run_issue(issue_detail(comments=[("x", 2, "Same here, +1")]))
@@ -1161,6 +1163,26 @@ class Issue(OssTest):
 
     def test_rejects_a_bare_repo(self):
         self.assertIn("not an issue", self.oss("issue", "o/r", ok=False).stderr)
+
+    def test_a_package_id_checks_its_issue_and_exits_1_when_taken(self):
+        # On 2026-12-19 another PR for harehare/mq#3264 opened while our gates ran for 1.5 h: the run rechecks
+        # the package's issue between gates, by id, and stops on the exit code.
+        self.package("20261219-o-r-7", issue=7, issue_url="https://github.com/o/r/issues/7")
+        self.rules([["api graphql", issue_detail(closing=[("https://x/pull/1", "OPEN", "bob")]), 0],
+                    ["pr list -R o/r", "[]", 0]])
+        r = self.oss("issue", "20261219-o-r-7", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("o/r#7", r.stdout)
+        self.assertIn("taken: open PR https://x/pull/1", r.stdout)
+        self.assertIn("-F number=7", self.gh_calls()[0])
+        self.rules([["api graphql", issue_detail(), 0], ["pr list -R o/r", "[]", 0]])
+        self.assertTrue(self.oss("issue", "20261219-o-r-7").stdout.endswith("free\n"))
+
+    def test_a_package_without_an_issue_is_an_error(self):
+        self.package("p")
+        r = self.oss("issue", "p", ok=False)
+        self.assertIn("has no repo and issue", r.stderr)
+        self.assertEqual(self.gh_calls(), [])
 
 
 def policy_answer(repo_files, org_files=None, files=None):

@@ -114,6 +114,8 @@ Each gate writes pass/fail + evidence into `contributions/<id>/gauntlet.md`.
 3. **Static** - lint, typecheck, format check exactly as CI does. Zero new warnings.
 4. **Minimal** - `git diff --stat origin/<default>`: only files needed; under the size budget;
    no unrelated formatting, no lockfile churn unless required.
+   Before the cold review, recheck the issue: `bin/oss issue <id>` (reads `contributions/<id>/meta.json`,
+   so write it first) exits 1 when someone else took it meanwhile: stop there and say so in the report.
 5. **Cold review** - launch a fresh `general-purpose` subagent with ONLY: the issue text, the
    diff, and the repo path. Ask it to act as the maintainer: find bugs, edge cases, missed
    cases from the issue, style mismatches, and answer "would you merge this as is? yes/no and why".
