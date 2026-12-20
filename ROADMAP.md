@@ -14,6 +14,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
 - [x] `oss add` validates `meta.json` per type (`pr` needs branch, base, clone, title; `comment` needs issue and issue_url)
 - [x] A cheap recheck of the issue between gates (`oss issue` after the build, before the cold review): on 2026-12-19 another PR for harehare/mq#3264 opened while our Rust build and gates ran (1.5 h), and the green package was thrown away
+- [x] `"draft": true` in `meta.json` makes `oss ship` open the PR as a draft (2026-12-19: F3-Nation/f3-nation asks outside PRs to start as drafts)
 
 ## Finding work
 

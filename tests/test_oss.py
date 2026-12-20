@@ -356,6 +356,25 @@ class ShipEndToEnd(FakeGitTest):
         self.assertTrue(e["shipped_at"] and e["last_push"])
         self.assertIn("done: https://github.com/o/r/pull/12", out)
 
+    def test_ship_opens_a_draft_when_the_package_asks_for_one(self):
+        d = os.path.dirname(self.package("a", draft=True))
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("Closes #7\n")
+        self.oss("add", os.path.join(d, "meta.json"))
+        self.rules([["repo fork o/r --clone=false", "", 0],
+                    ["api repos/o/r/forks", "me/r\n", 0],
+                    ["pr create", "https://github.com/o/r/pull/12\n", 0]])
+        self.oss("ship", "a", "--yes")
+        create = [c for c in self.gh_calls() if c.startswith("pr create")]
+        self.assertEqual(len(create), 1)
+        self.assertTrue(create[0].endswith(" --draft"), create[0])
+
+    def test_ship_opens_a_ready_pr_by_default(self):
+        self.add_pr_package()
+        self.oss("ship", "a", "--yes")
+        create = [c for c in self.gh_calls() if c.startswith("pr create")]
+        self.assertNotIn("--draft", create[0])
+
     def test_ship_points_an_existing_fork_remote_at_the_fork(self):
         self.add_pr_package()
         self.env["FAKE_GIT_REMOTES"] = "origin,fork"

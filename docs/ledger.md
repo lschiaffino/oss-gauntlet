@@ -27,6 +27,7 @@ From `meta.json`, copied by `oss add`:
 | `branch`, `base`, `clone` | for `pr`: the branch in the clone, the upstream branch it targets, and the clone path relative to the home |
 | `title` | the PR title |
 | `needs_cla` | the repo asks for a CLA; `ship` reminds you to sign it |
+| `draft` | optional; `true` opens the PR as a draft, for repos whose CONTRIBUTING asks for one |
 | `score` | the candidate score from the run |
 
 Written by the CLI:

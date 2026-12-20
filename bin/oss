@@ -435,8 +435,10 @@ def cmd_ship(led, cid, yes):
         confirm(f"Fork, push '{e['branch']}' and open a PR on {e['repo']}?", yes)
         fork = ensure_fork(e, clone)
         sh(["git", "push", "-u", "fork", e["branch"]], cwd=clone, capture=False)
+        # Some repos (F3-Nation/f3-nation) ask outside PRs to open as drafts until the bots ran.
+        draft = ["--draft"] if e.get("draft") else []
         url = sh(["gh", "pr", "create", "-R", e["repo"], "--head", f"{fork.split('/')[0]}:{e['branch']}",
-                  "--base", e["base"], "--title", e["title"], "--body-file", os.path.join(d, "pr.md")])
+                  "--base", e["base"], "--title", e["title"], "--body-file", os.path.join(d, "pr.md")] + draft)
         e.update(status="shipped", pr_url=url, shipped_at=now(), last_push=now())
     save(led)
     print(f"\ndone: {e.get('pr_url') or e.get('comment_url')}")
