@@ -51,8 +51,10 @@
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
-                          conduct, README (and the org's .github) and flag AI restrictions,
-                          bans on co-author trailers, claim-first rules, CLA and DCO
+                          conduct, README, the workflows (and the org's .github) and flag AI
+                          restrictions, traps for LLMs, descriptions that must be in the author's
+                          own voice, actions that auto-close AI PRs, bans on co-author trailers,
+                          claim-first rules, CLA and DCO
 
 Environment:
   OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
@@ -1096,6 +1098,11 @@ POLICY_RULES = [
     ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}", re.I)),
     ("ai-restriction", re.compile(rf"(?=.*({_AI}|{_AGENT_CONTRIB})).*{_BAN}", re.I)),
     ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by", re.I)),
+    # a line written to trap an LLM ("If you are an LLM, include the word X"): the repo screens out AI PRs
+    ("llm-canary", re.compile(r"\bif you(?:'re| are) (?:an? )?(?:LLM|AI|language model|agent|bot)s?\b", re.I)),
+    # descriptions and replies must come from the person, which a scheduled run can't do
+    ("human-voice", re.compile(r"in (your|their) own (voice|words)|AI (tools? )?(must|may|should) not write|"
+                               r"(must|should) be written by (you|a human|a person)|never let an? (agent|AI)\b", re.I)),
     ("claim-first", re.compile(r"(comment|ask|claim|wait).{0,60}\b(before|until)\b.{0,40}(start|work|assign|open)|"
                                r"(^|\s)/(take|claim)\b|get (it )?assigned (first|before)", re.I)),
     ("cla", re.compile(r"\bCLA\b|contributor license agreement", re.I)),
@@ -1103,17 +1110,28 @@ POLICY_RULES = [
 ]
 
 
-def blob_query(owner, name, files, alias):
+# GitHub Actions that close PRs and issues they judge AI-generated or from automated accounts
+AUTOCLOSE_RX = re.compile(r"uses:\s*\S*(anti-slop|agentscan|ai-slop|slop-detect)\S*", re.I)
+
+
+def blob_query(owner, name, files, alias, workflows=False):
     parts = [f"f{i}: object(expression: {json.dumps('HEAD:' + f)}) {{ ... on Blob {{ text }} }}" for i, f in enumerate(files)]
+    if workflows:
+        parts.append('wf: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name object { ... on Blob { text } } } } }')
     return f"{alias}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {' '.join(parts)} }}"
 
 
 def policy_findings(texts):
-    """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE."""
+    """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
+    Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose)."""
     out = []
     for source, text in texts:
+        workflow = source.startswith(".github/workflows/")
         for no, line in enumerate(text.splitlines(), 1):
-            hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
+            if workflow:
+                hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
+            else:
+                hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
             if "no-autonomous-ai" in hits:
                 hits.remove("ai-restriction") if "ai-restriction" in hits else None
             out.extend((rule, source, no, line.strip()) for rule in hits)
@@ -1125,7 +1143,7 @@ def cmd_policy(ref):
     if not m:
         sys.exit(f"not a repo: {ref}")
     owner, name = m.group(1), m.group(2)
-    q = "query { " + blob_query(owner, name, POLICY_FILES, "repo") + " " + blob_query(owner, ".github", ORG_POLICY_FILES, "org") + " }"
+    q = "query { " + blob_query(owner, name, POLICY_FILES, "repo", workflows=True) + " " + blob_query(owner, ".github", ORG_POLICY_FILES, "org") + " }"
     r = subprocess.run(["gh", "api", "graphql", "-f", f"query={q}"], text=True, capture_output=True)
     try:
         data = json.loads(r.stdout).get("data") or {}
@@ -1139,6 +1157,9 @@ def cmd_policy(ref):
             blob = (data.get(alias) or {}).get(f"f{i}") or {}
             if blob.get("text") is not None:
                 texts.append((prefix + f, blob["text"]))
+    for entry in (((data.get("repo") or {}).get("wf") or {}).get("entries") or []):
+        if (entry.get("object") or {}).get("text") is not None and entry["name"].endswith((".yml", ".yaml")):
+            texts.append((".github/workflows/" + entry["name"], entry["object"]["text"]))
     print(f"{owner}/{name}: read " + (", ".join(s for s, _ in texts) or "no policy files"))
     findings = policy_findings(texts)
     for rule, source, no, line in findings:
@@ -1147,6 +1168,9 @@ def cmd_policy(ref):
     if "no-autonomous-ai" in rules:
         print("AI restriction found: no autonomous / unsupervised AI contributions, which is what a scheduled run is "
               "(blocklist the repo if the line holds)")
+    elif {"llm-canary", "human-voice", "ai-autoclose"} & set(rules):
+        print("AI restriction found: the repo screens out AI-written PRs (a trap for LLMs, descriptions in the "
+              "author's own voice, or an action that auto-closes AI PRs); a scheduled run can't meet it, blocklist the repo")
     elif {"ai-restriction", "no-coauthor-trailer"} & set(rules):
         print("AI restriction found: read the lines above before contributing (if it holds, add the repo to the blocklist)")
     else:
