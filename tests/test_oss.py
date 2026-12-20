@@ -1042,6 +1042,40 @@ class Today(OssTest):
         self.assertIn("gh api graphql failed", self.oss("today", ok=False).stderr)
 
 
+class Ready(OssTest):
+    def setup_pr(self, **pr):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped",
+                            "pr_url": "https://github.com/o/r/pull/9"}])
+        view = {"isDraft": True, "state": "OPEN", "statusCheckRollup": [
+            {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+        view.update(pr)
+        self.rules([["pr view https://github.com/o/r/pull/9", json.dumps(view), 0],
+                    ["pr ready", "", 0]])
+
+    def test_marks_a_green_draft_ready(self):
+        self.setup_pr()
+        self.assertIn("ready for review: https://github.com/o/r/pull/9", self.oss("ready", "a", "--yes").stdout)
+        self.assertEqual(self.gh_calls()[-1], "pr ready https://github.com/o/r/pull/9")
+        self.assertIn("ready_at", self.ledger()["entries"][0])
+
+    def test_refuses_with_failing_or_running_checks(self):
+        self.setup_pr(statusCheckRollup=[{"name": "lint", "conclusion": "FAILURE"},
+                                         {"context": "ci/vercel", "state": "PENDING"}])
+        self.assertIn("checks failing: lint", self.oss("ready", "a", "--yes", ok=False).stderr)
+        self.setup_pr(statusCheckRollup=[{"context": "ci/vercel", "state": "PENDING"},
+                                         {"name": "e2e", "status": "IN_PROGRESS", "conclusion": None}])
+        self.assertIn("checks still running: ci/vercel, e2e", self.oss("ready", "a", "--yes", ok=False).stderr)
+        self.setup_pr(statusCheckRollup=[])
+        self.assertIn("no checks ran yet", self.oss("ready", "a", "--yes", ok=False).stderr)
+        self.assertNotIn("pr ready https://github.com/o/r/pull/9", self.gh_calls())
+
+    def test_refuses_a_pr_that_is_not_a_draft_or_not_shipped(self):
+        self.setup_pr(isDraft=False)
+        self.assertIn("is not a draft", self.oss("ready", "a", "--yes", ok=False).stderr)
+        self.write_ledger([{"id": "b", "type": "pr", "repo": "o/r", "status": "ready"}])
+        self.assertIn("'ready', not an open PR", self.oss("ready", "b", "--yes", ok=False).stderr)
+
+
 class Show(OssTest):
     """`oss show` reads the package's commits and diff from its clone: a real git repo here, not a fake."""
 

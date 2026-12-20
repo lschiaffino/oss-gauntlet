@@ -16,6 +16,8 @@
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
+  oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
+                          (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
   oss skip <id> "reason"  drop a package and record why
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
@@ -443,6 +445,41 @@ def cmd_ship(led, cid, yes):
         e.update(status="shipped", pr_url=url, shipped_at=now(), last_push=now())
     save(led)
     print(f"\ndone: {e.get('pr_url') or e.get('comment_url')}")
+
+
+def pending_checks(rollup):
+    """Names of the checks in a PR's statusCheckRollup that haven't finished yet."""
+    out = []
+    for c in rollup or []:
+        if c.get("status") in ("QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED") \
+                or c.get("state") in ("PENDING", "EXPECTED"):
+            out.append(c.get("name") or c.get("context"))
+    return out
+
+
+def cmd_ready(led, cid, yes):
+    """Mark a draft PR ready for review, but only once its CI finished green."""
+    e = find(led, cid)
+    if e.get("status") != "shipped" or not e.get("pr_url"):
+        sys.exit(f"{cid} is '{e.get('status')}', not an open PR")
+    pr = json.loads(sh(["gh", "pr", "view", e["pr_url"], "--json", "isDraft,state,statusCheckRollup"]))
+    if pr.get("state") != "OPEN":
+        sys.exit(f"{e['pr_url']} is {pr.get('state', '?').lower()}")
+    if not pr.get("isDraft"):
+        sys.exit(f"{e['pr_url']} is not a draft: nothing to do")
+    red = failing_checks(pr.get("statusCheckRollup"))
+    if red:
+        sys.exit(f"checks failing: {', '.join(red)}. Fix them before asking for review")
+    running = pending_checks(pr.get("statusCheckRollup"))
+    if running:
+        sys.exit(f"checks still running: {', '.join(running)}")
+    if not pr.get("statusCheckRollup"):
+        sys.exit("no checks ran yet (the first CI run of an outside PR may wait for a maintainer to approve it)")
+    confirm(f"Mark {e['pr_url']} ready for review?", yes)
+    sh(["gh", "pr", "ready", e["pr_url"]])
+    e.update(ready_at=now())
+    save(led)
+    print(f"ready for review: {e['pr_url']}")
 
 
 def recheck_ready(led):
@@ -1375,6 +1412,8 @@ def main(argv):
         cmd_show(led, a[1])
     elif c == "ship" and len(a) > 1:
         cmd_ship(led, a[1], "--yes" in a)
+    elif c == "ready" and len(a) > 1:
+        cmd_ready(led, a[1], "--yes" in a)
     elif c == "repos" and len(a) > 1:
         cmd_repos(a[1:])
     elif c == "issue" and len(a) > 1:

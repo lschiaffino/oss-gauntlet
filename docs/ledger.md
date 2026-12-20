@@ -27,7 +27,7 @@ From `meta.json`, copied by `oss add`:
 | `branch`, `base`, `clone` | for `pr`: the branch in the clone, the upstream branch it targets, and the clone path relative to the home |
 | `title` | the PR title |
 | `needs_cla` | the repo asks for a CLA; `ship` reminds you to sign it |
-| `draft` | optional; `true` opens the PR as a draft, for repos whose CONTRIBUTING asks for one |
+| `draft` | optional; `true` opens the PR as a draft, for repos whose CONTRIBUTING asks for one (`oss ready <id>` takes it out of draft once CI is green) |
 | `score` | the candidate score from the run |
 
 Written by the CLI:
@@ -37,6 +37,7 @@ Written by the CLI:
 | `status` | every command | see below |
 | `created_at`, `dir` | `add` | when it was registered, and the package directory |
 | `pr_url`, `shipped_at`, `last_push` | `ship` | the PR, when it opened, when we last pushed to it (comments older than `last_push` are not new) |
+| `ready_at` | `ready` | when a draft PR was marked ready for review |
 | `comment_url` | `ship` | the proposal comment of a `comment` package |
 | `merged_at`, `closed_at` | `sync`, `stats` | when upstream merged or closed the PR |
 | `needs_followup`, `followup_reasons`, `failing_checks`, `base_failing_checks`, `synced_at` | `sync` | why a shipped PR needs attention, and the red checks that also fail on the base branch (not counted) |
