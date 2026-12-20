@@ -584,6 +584,50 @@ class Sync(OssTest):
         self.assertIn("A <- needs follow-up: changes requested", self.oss("sync").stdout)
 
 
+    def test_ack_silences_the_current_flag_until_something_newer_arrives(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        old = [{"author": {"login": "tomersein"}, "createdAt": "2026-01-03T00:00:00Z"}]
+        checks = [{"name": "E2E result", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", comments=old, checks=checks, base="main"), 0],
+                    ["api repos/o/r/commits/main", "", 0]])
+        self.assertIn("needs follow-up: comments from tomersein; failing E2E result", self.oss("sync").stdout)
+
+        out = self.oss("ack", "a", "no change asked; E2E diffs explained in the PR").stdout
+        self.assertIn("a acked: comments from tomersein; failing E2E result", out)
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["acked_checks"], e["needs_followup"], e["ack_note"]),
+                         (["E2E result"], False, "no change asked; E2E diffs explained in the PR"))
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+
+        later = old + [{"author": {"login": "tomersein"}, "createdAt": "2099-01-01T00:00:00Z"}]
+        checks2 = checks + [{"name": "lint", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", comments=later, checks=checks2, base="main"), 0],
+                    ["api repos/o/r/commits/main", "", 0]])
+        self.assertIn("needs follow-up: comments from tomersein; failing lint", self.oss("sync").stdout)
+
+    def test_ack_covers_requested_changes_and_ends_with_our_next_push(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        checks = [{"name": "E2E result", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED", checks=checks, base="main"), 0],
+                    ["api repos/o/r/commits/main", "", 0]])
+        self.oss("sync")
+        self.oss("ack", "a")
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+
+        led = self.ledger()
+        led["entries"][0]["last_push"] = "2099-01-01T00:00:00+00:00"
+        self.write_ledger(led["entries"])
+        self.assertIn("needs follow-up: changes requested; failing E2E result", self.oss("sync").stdout)
+
+    def test_ack_only_takes_shipped_prs(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "ready"}])
+        r = self.oss("ack", "a", ok=False)
+        self.assertIn("only a shipped PR can be acked", r.stderr)
+        self.assertNotIn("acked_at", self.ledger()["entries"][0])
+
+
 class SyncRecheck(OssTest):
     def ready(self, cid, number, **kw):
         return {"id": cid, "type": "pr", "repo": "o/r", "status": "ready", "issue": number,

@@ -19,6 +19,9 @@
   oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
   oss skip <id> "reason"  drop a package and record why
+  oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
+                          (ex. a comment that asks for no change, a known red check): sync stops
+                          flagging those comments and checks, and flags again on anything newer
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
@@ -535,6 +538,24 @@ def base_failing(repo, ref):
     return names
 
 
+def acked(e):
+    """An ack covers the PR as it was when acked: a later push of ours ends it."""
+    return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
+
+
+def cmd_ack(led, cid, note=None):
+    e = find(led, cid)
+    if e.get("status") != "shipped" or not e.get("pr_url"):
+        sys.exit(f"{cid} is {e.get('status')}: only a shipped PR can be acked")
+    reasons = e.get("followup_reasons") or []
+    e.update(acked_at=now(), acked_checks=list(e.get("failing_checks") or []),
+             acked_changes="changes requested" in reasons, needs_followup=False, followup_reasons=[])
+    if note:
+        e["ack_note"] = note
+    save(led)
+    print(f"{cid} acked" + (f": {'; '.join(reasons)}" if reasons else ""))
+
+
 def cmd_sync(led):
     recheck_ready(led)
     for e in led["entries"]:
@@ -552,7 +573,7 @@ def cmd_sync(led):
         elif pr["state"] == "CLOSED":
             e.update(status="closed", closed_at=pr.get("closedAt"))
         else:
-            since = e.get("last_push", e.get("shipped_at", ""))
+            since = max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
             new = [c for c in pr["comments"] + pr["reviews"]
                    if (c.get("author") or {}).get("login") != me()
                    and not is_bot((c.get("author") or {}).get("login"))
@@ -563,7 +584,9 @@ def cmd_sync(led):
                 on_base = base_failing(e["repo"], base)
                 e["base_failing_checks"] = sorted(n for n in failing if n in on_base)
                 failing = [n for n in failing if n not in on_base]
-            changes = pr.get("reviewDecision") == "CHANGES_REQUESTED"
+            if acked(e):
+                failing = [n for n in failing if n not in (e.get("acked_checks") or [])]
+            changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
             e["needs_followup"] = bool(new or failing or changes)
             e["failing_checks"] = failing
             why = []
@@ -1430,6 +1453,8 @@ def main(argv):
         cmd_today(a[1:])
     elif c == "blocklist":
         cmd_blocklist(a[1:])
+    elif c == "ack" and len(a) > 1:
+        cmd_ack(led, a[1], a[2] if len(a) > 2 else None)
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:
