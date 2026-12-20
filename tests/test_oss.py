@@ -1526,6 +1526,31 @@ class Policy(OssTest):
         self.assertNotIn("notes.txt", out)
         self.assertIn("the repo screens out AI-written PRs", out)
 
+    def test_reads_policy_pages_in_a_docs_site_too(self):
+        # actualbudget/actual, 2026-12-20: the AI policy lives in the docs package, not at the root
+        tree = "\n".join(["CONTRIBUTING.md", "README.md", "src/app.ts",
+                          "packages/docs/docs/contributing/ai-usage-policy.md",
+                          "site/src/content/docs/getting-involved/contributing.mdx",
+                          "node_modules/x/CONTRIBUTING.md", "docs/policy.txt"]) + "\n"
+        extra = json.dumps({"data": {"extra": {
+            "f0": {"text": "## Pull request descriptions\nHuman Summary: an AI tool must not write this section.\n"},
+            "f1": {"text": "Run the tests first.\n"}}}})
+        self.rules([["api repos/o/r/git/trees/HEAD?recursive=1", tree, 0],
+                    ["api graphql -f query=query { extra:", extra, 0],
+                    ["api graphql", policy_answer({"CONTRIBUTING.md": "See the website.\n"}), 0]])
+        out = self.oss("policy", "o/r").stdout
+        self.assertIn("packages/docs/docs/contributing/ai-usage-policy.md, "
+                      "site/src/content/docs/getting-involved/contributing.mdx", out)
+        self.assertIn("human-voice          packages/docs/docs/contributing/ai-usage-policy.md:2", out)
+        self.assertNotIn("node_modules", out)
+        self.assertNotIn("policy.txt", out)
+        asked = [c for c in self.gh_calls() if "query { extra:" in c][0]
+        self.assertNotIn('"HEAD:CONTRIBUTING.md"', asked)
+
+    def test_a_tree_that_cannot_be_read_still_gives_an_answer(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Run the tests.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
     def test_own_words_and_canary_rules_leave_clean_repos_alone(self):
         out = self.run_policy({"CONTRIBUTING.md": "Explain the bug in a sentence.\nIf you are new, start here.\n"},
                               workflows={"ci.yml": "steps:\n  - uses: actions/checkout@v4\n"}).stdout

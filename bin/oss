@@ -51,7 +51,8 @@
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
-                          conduct, README, the workflows (and the org's .github) and flag AI
+                          conduct, README, AI policy and contributing pages anywhere in the repo
+                          (docs sites), the workflows (and the org's .github) and flag AI
                           restrictions, traps for LLMs, descriptions that must be in the author's
                           own voice, actions that auto-close AI PRs, bans on co-author trailers,
                           claim-first rules, CLA and DCO
@@ -1110,6 +1111,27 @@ POLICY_RULES = [
 ]
 
 
+# Policy pages outside the fixed paths: docs sites keep the real rules there (on 2026-12-20,
+# packages/docs/docs/contributing/ai-usage-policy.md in actualbudget/actual and
+# site/src/content/docs/getting-involved/contributing.mdx in michaelfaith/eslint-plugin-package-json).
+EXTRA_POLICY_RX = re.compile(r"(^|/)(ai[-_ ]?(usage[-_ ]?|contribution[-_ ]?)?polic\w*|contributing)[^/]*\.(md|mdx|rst)$", re.I)
+EXTRA_POLICY_SKIP = re.compile(r"(^|/)(node_modules|vendor|third_party|\.git)/", re.I)
+EXTRA_POLICY_MAX = 6
+
+
+def extra_policy_paths(owner, name, already):
+    """Up to EXTRA_POLICY_MAX policy-looking files anywhere in the repo, AI policies first.
+    Empty when the tree can't be read."""
+    r = subprocess.run(["gh", "api", f"repos/{owner}/{name}/git/trees/HEAD?recursive=1",
+                        "--jq", '.tree[] | select(.type == "blob") | .path'], text=True, capture_output=True)
+    if r.returncode != 0:
+        return []
+    paths = [p for p in r.stdout.splitlines()
+             if EXTRA_POLICY_RX.search(p) and not EXTRA_POLICY_SKIP.search(p) and p not in already]
+    paths.sort(key=lambda p: (not re.search(r"polic", p, re.I), p.count("/"), p))
+    return paths[:EXTRA_POLICY_MAX]
+
+
 # GitHub Actions that close PRs and issues they judge AI-generated or from automated accounts
 AUTOCLOSE_RX = re.compile(r"uses:\s*\S*(anti-slop|agentscan|ai-slop|slop-detect)\S*", re.I)
 
@@ -1157,6 +1179,18 @@ def cmd_policy(ref):
             blob = (data.get(alias) or {}).get(f"f{i}") or {}
             if blob.get("text") is not None:
                 texts.append((prefix + f, blob["text"]))
+    extra = extra_policy_paths(owner, name, set(POLICY_FILES))
+    if extra:
+        r = subprocess.run(["gh", "api", "graphql", "-f", "query=query { " + blob_query(owner, name, extra, "extra") + " }"],
+                           text=True, capture_output=True)
+        try:
+            got = (json.loads(r.stdout).get("data") or {}).get("extra") or {}
+        except ValueError:
+            got = {}
+        for i, f in enumerate(extra):
+            blob = got.get(f"f{i}") or {}
+            if blob.get("text") is not None:
+                texts.append((f, blob["text"]))
     for entry in (((data.get("repo") or {}).get("wf") or {}).get("entries") or []):
         if (entry.get("object") or {}).get("text") is not None and entry["name"].endswith((".yml", ".yaml")):
             texts.append((".github/workflows/" + entry["name"], entry["object"]["text"]))
