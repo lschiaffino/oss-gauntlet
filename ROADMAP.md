@@ -37,6 +37,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss merged --markdown`: the table of merged PRs, ready for a profile README or a post
 - [x] `oss status --json`
 - [x] `oss today`: commits and PRs the GitHub user made today, from `contributionsCollection`
+- [x] `oss today`: don't count private repos (2026-12-20: 4 commits in a private repo showed up as open source work)
 
 ## Setup
 
@@ -44,6 +45,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss doctor`: check gh login and scopes, `claude` on PATH, a valid ledger, the skill installed
 - [x] Linux: a systemd timer and a cron line next to the launchd example
 - [ ] Package for `pipx install` with an `oss` entry point
+- [ ] `oss ready <id>`: mark a draft PR ready for review once its CI is green (2026-12-19, F3-Nation asks the author to do it)
 
 ## Tests
 

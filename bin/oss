@@ -40,7 +40,8 @@
   oss merged [--markdown]  the merged PRs, newest first (--markdown: a table for a README or a post)
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
-                          (contributionsCollection); excluded repos are listed but not counted
+                          (contributionsCollection); excluded and private repos are listed but not
+                          counted, and PRs in private repos are left out
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
@@ -1093,8 +1094,8 @@ def cmd_policy(ref):
 
 
 TODAY_QUERY = """query($from: DateTime!) { viewer { login contributionsCollection(from: $from) {
-  commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner } contributions { totalCount } }
-  pullRequestContributions(first: 100) { nodes { pullRequest { url title repository { nameWithOwner } } } }
+  commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner isPrivate } contributions { totalCount } }
+  pullRequestContributions(first: 100) { nodes { pullRequest { url title repository { nameWithOwner isPrivate } } } }
 } } }"""
 
 
@@ -1127,10 +1128,12 @@ def cmd_today(args):
     print(f"{viewer['login']}, since {start.isoformat()}")
     for c in sorted(cc["commitContributionsByRepository"], key=lambda c: -c["contributions"]["totalCount"]):
         repo, n = c["repository"]["nameWithOwner"], c["contributions"]["totalCount"]
-        skipped = repo.lower() in exclude
+        private = c["repository"].get("isPrivate")
+        skipped = private or repo.lower() in exclude
         counted += 0 if skipped else n
-        print(f"  {n:>4}  {repo}" + ("  (not counted)" if skipped else ""))
-    prs = [n["pullRequest"] for n in cc["pullRequestContributions"]["nodes"] if n.get("pullRequest")]
+        print(f"  {n:>4}  {repo}" + (f"  ({'private, ' if private else ''}not counted)" if skipped else ""))
+    prs = [n["pullRequest"] for n in cc["pullRequestContributions"]["nodes"]
+           if n.get("pullRequest") and not n["pullRequest"]["repository"].get("isPrivate")]
     for pr in prs:
         print(f"  PR    {pr['url']}  {pr['title'][:70]}")
     line = f"commits: {counted}" + (f" of {goal}" + (" (goal met)" if counted >= goal else "") if goal else "")

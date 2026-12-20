@@ -1007,10 +1007,13 @@ class Today(OssTest):
             "commitContributionsByRepository": [
                 {"repository": {"nameWithOwner": "me/tool"}, "contributions": {"totalCount": 4}},
                 {"repository": {"nameWithOwner": "me/bot"}, "contributions": {"totalCount": 50}},
-                {"repository": {"nameWithOwner": "o/r"}, "contributions": {"totalCount": 1}}],
+                {"repository": {"nameWithOwner": "o/r"}, "contributions": {"totalCount": 1}},
+                {"repository": {"nameWithOwner": "me/secret", "isPrivate": True}, "contributions": {"totalCount": 7}}],
             "pullRequestContributions": {"nodes": [
                 {"pullRequest": {"url": "https://github.com/o/r/pull/7", "title": "Fix it",
-                                 "repository": {"nameWithOwner": "o/r"}}}]}}}}})
+                                 "repository": {"nameWithOwner": "o/r"}}},
+                {"pullRequest": {"url": "https://github.com/me/secret/pull/2", "title": "Hidden",
+                                 "repository": {"nameWithOwner": "me/secret", "isPrivate": True}}}]}}}}})
 
     def test_counts_commits_since_local_midnight_without_excluded_repos(self):
         self.rules([["api graphql", self.answer(), 0]])
@@ -1025,6 +1028,13 @@ class Today(OssTest):
         self.env["OSS_TODAY_EXCLUDE"] = "me/bot, o/r"
         self.rules([["api graphql", self.answer(), 0]])
         self.assertIn("commits: 4, PRs opened: 1", self.oss("today").stdout)
+
+    def test_private_repos_are_not_counted(self):
+        self.rules([["api graphql", self.answer(), 0]])
+        out = self.oss("today").stdout
+        self.assertIn("7  me/secret  (private, not counted)", out)
+        self.assertNotIn("me/secret/pull/2", out)
+        self.assertIn("commits: 55, PRs opened: 1", out)
 
     def test_bad_flags_and_gh_failure(self):
         self.assertIn("usage: oss today", self.oss("today", "--goal", "x", ok=False).stderr)
