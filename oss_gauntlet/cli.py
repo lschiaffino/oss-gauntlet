@@ -54,7 +54,9 @@
                           ring 2: the same labels in any repo, issues created in the last N days
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
-                          last 30 days, as `oss issue` does) and hide the ones someone else holds
+                          last 30 days, as `oss issue` does) and hide the ones someone else holds;
+                          tag [fast] the repos where 3+ people opened outside PRs in the last 6 h
+                          (OSS_FAST_MIN, OSS_FAST_HOURS): finish there quickly or pick another
   oss brake               the volume brake of RULES.md: closed-unmerged PRs in 7 days, merge rate
                           over 14 days, open PRs no person answered; then today's goal (10, or 5
                           with the brake on), PRs shipped today and the target of this run (max 3)
@@ -1013,6 +1015,38 @@ def collapse_bursts(rows):
     return [(i, bursts.get(id(i), [])) for i in rows if id(i) not in hidden]
 
 
+FAST_HOURS = int(os.environ.get("OSS_FAST_HOURS", "6"))
+FAST_MIN = int(os.environ.get("OSS_FAST_MIN", "3"))
+INSIDERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def fast_repos(repos, login):
+    """Repos where outside PRs from FAST_MIN+ different people opened in the last FAST_HOURS hours, as
+    {repo: count}. A fresh issue there tends to get a PR before a run can finish one (2026-12-21: Aletheore got
+    8 outside PRs in ten minutes and a green package was thrown away). One REST call per repo; a failed call
+    just leaves the repo unflagged."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=FAST_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = {}
+    for repo in repos:
+        raw = sh(["gh", "api", f"repos/{repo}/pulls?state=open&sort=created&direction=desc&per_page=50"],
+                 check=False)
+        try:
+            pulls = json.loads(raw or "[]")
+        except ValueError:
+            continue
+        people = set()
+        for p in pulls if isinstance(pulls, list) else []:
+            who = ((p.get("user") or {}).get("login") or "")
+            if (p.get("created_at") or "") < since or p.get("author_association") in INSIDERS:
+                continue
+            if not who or who.endswith("[bot]") or who.lower() == (login or "").lower():
+                continue
+            people.add(who.lower())
+        if len(people) >= FAST_MIN:
+            out[repo] = len(people)
+    return out
+
+
 def cmd_search(led, args):
     usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh [--days N] [--check]"
     fresh, check = "--fresh" in args, "--check" in args
@@ -1075,6 +1109,10 @@ def cmd_search(led, args):
             elif any(l.startswith("note    claim first") for l in lines):
                 i["title"] = "[claim first] " + i["title"]
         rows = [i for i in rows if i["url"] not in taken]
+        fast = fast_repos(sorted({i["repo"] for i in rows}), login)
+        for i in rows:
+            if i["repo"] in fast:
+                i["title"] = f"[fast: {fast[i['repo']]} PRs/{FAST_HOURS}h] " + i["title"]
     shown, collapsed = collapse_bursts(rows), 0
     for i, like in shown:
         more = ""
@@ -1099,6 +1137,9 @@ def cmd_search(led, args):
             why_taken[kind] = why_taken.get(kind, 0) + 1
         print(f"  hidden {len(taken)} taken issues" + (": " if taken else "")
               + ", ".join(f"{n} {w}" for w, n in sorted(why_taken.items(), key=lambda x: -x[1])))
+        if fast:
+            print(f"  fast-moving (outside PRs from {FAST_MIN}+ people in {FAST_HOURS}h, finish quickly or pick "
+                  f"another): " + ", ".join(f"{r} ({n})" for r, n in sorted(fast.items(), key=lambda x: -x[1])))
     reasons = {}
     for why in dropped.values():
         reasons[why] = reasons.get(why, 0) + 1

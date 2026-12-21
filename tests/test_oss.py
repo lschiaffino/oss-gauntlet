@@ -1228,6 +1228,25 @@ class Search(OssTest):
         self.assertIn("check 1/5: a/b#5", r.stderr)
         self.assertIn("check 5/5: a/b#1", r.stderr)
 
+    def test_check_tags_repos_where_outside_prs_pile_up(self):
+        ago = lambda h: (datetime.now(timezone.utc) - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        pr = lambda who, h, assoc="NONE": {"user": {"login": who}, "created_at": ago(h), "author_association": assoc}
+        busy = [pr("p1", 1), pr("p2", 2), pr("p3", 3), pr("p3", 4), pr("old", 30)]
+        calm = [pr("q1", 1), pr("q2", 1, "MEMBER"), pr("dependabot[bot]", 1), pr("me", 1), pr("q3", 20)]
+        self.rules([
+            ["search issues", json.dumps([found("a/b", 1), found("c/d", 2)]), 0],
+            ["api graphql -F owner", issue_detail(), 0],
+            ["api repos/a/b/pulls", json.dumps(busy), 0],
+            ["api repos/c/d/pulls", json.dumps(calm), 0],
+            ["api graphql", repo_answer(repo("a/b"), repo("c/d")), 0],
+        ])
+        r = self.oss("search", "games", "--check")
+        line = lambda ref: next(l for l in r.stdout.splitlines() if ref in l)
+        self.assertIn("[fast: 3 PRs/6h]", line("a/b#1"))
+        self.assertNotIn("[fast", line("c/d#2"))
+        self.assertIn("fast-moving (outside PRs from 3+ people in 6h, finish quickly or pick another): a/b (3)",
+                      r.stdout)
+
     def test_without_check_issues_are_not_read(self):
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
                     ["api graphql", repo_answer(repo("a/b")), 0]])

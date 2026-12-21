@@ -43,7 +43,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss issue`: note "New to the project? Comment here and it's yours" as claim-first for newcomers, and say whether we already have merged PRs in the repo (2026-12-21, MustacheCase/zanadir#931)
 - [x] `oss issue` / `search --check`: an issue a maintainer holds for someone ("@bob this one is yours first", "offered to him first", "reserved for @amy") is taken (2026-12-21, ChurchCRM/CRM#13939 read as free)
 - [x] `oss search`: retry a search once when GitHub can't be reached (2026-12-21: one `--fresh` language search died on `dial tcp ... operation timed out` and its issues were silently missing from the list)
-- [ ] `oss search --check`: flag repos where fresh issues get PRs within the hour (several open PRs from different people created in the last hours), so a run prefers issues it can finish before someone else does (2026-12-21: Aletheore got 8 outside PRs between 13:10 and 13:20 UTC)
+- [x] `oss search --check`: flag repos where fresh issues get PRs within the hour (several open PRs from different people created in the last hours), so a run prefers issues it can finish before someone else does (2026-12-21: Aletheore got 8 outside PRs between 13:10 and 13:20 UTC)
 
 ## Reporting
 
