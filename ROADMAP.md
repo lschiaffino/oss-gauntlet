@@ -37,7 +37,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it
 - [x] `oss issue`: claims in Portuguese and Spanish ("eu pego", "pego esta", "yo lo tomo"), and "comente **eu pego**" as a claim-first note (2026-12-19, two DeskcommCRM issues read as free)
 - [x] `oss search`: collapse a burst of near-identical issues from one repo into one line with a count (2026-12-21: 29 symfony/symfony "Missing translations for <lang>" issues filled most of the `--fresh` list)
-- [ ] `oss issue`: note "New to the project? Comment here and it's yours" as claim-first for newcomers, and say whether we already have merged PRs in the repo (2026-12-21, MustacheCase/zanadir#931)
+- [x] `oss issue`: note "New to the project? Comment here and it's yours" as claim-first for newcomers, and say whether we already have merged PRs in the repo (2026-12-21, MustacheCase/zanadir#931)
 - [x] `oss issue` / `search --check`: an issue a maintainer holds for someone ("@bob this one is yours first", "offered to him first", "reserved for @amy") is taken (2026-12-21, ChurchCRM/CRM#13939 read as free)
 - [x] `oss search`: retry a search once when GitHub can't be reached (2026-12-21: one `--fresh` language search died on `dial tcp ... operation timed out` and its issues were silently missing from the list)
 

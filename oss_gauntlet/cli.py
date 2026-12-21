@@ -33,7 +33,8 @@
   oss issue <o/r#N|id>    is the issue free? assignees, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take), offers ("happy to send
                           a PR", also in the issue itself) or a maintainer holding it for someone
-                          ("@bob this one is yours first") in the last 30 days. Given a package
+                          ("@bob this one is yours first") in the last 30 days, and our PRs
+                          already merged or open in the repo (from the ledger). Given a package
                           id, checks the issue in contributions/<id>/meta.json (run it between
                           gates). Exits 1 when the issue is taken, or when the package's clone is
                           not on its branch or has uncommitted changes
@@ -1128,7 +1129,10 @@ CLAIM_FIRST = re.compile(r"\b(comment|reply|write|type|post)\b[^.\n]{0,20}`?/(cl
                          r"\bask(ed)? to be assigned (first|before)[^.\n]*|"
                          r"\b(comment|reply) (here )?to (claim|be assigned|get assigned)[^.\n]*|"
                          r"\bclaim (it|this|this issue) (here |first |in a comment )?(and|before|to get)[^.\n]*|"
-                         r"\bcoment(e|a|á)\b[^.\n]{0,20}(eu pego|yo lo tomo)[^.\n]*", re.I)
+                         r"\bcoment(e|a|á)\b[^.\n]{0,20}(eu pego|yo lo tomo)[^.\n]*|"
+                         # "New to the project? Comment here and it's yours." (MustacheCase/zanadir, 2026-12-21)
+                         r"(\bnew (to|here)\b[^?.\n]{0,30}\?\s*)?\b(comment|reply)\b[^.\n]{0,30}"
+                         r"\b(it'?s|it is|is|will be) yours\b[^.\n]*", re.I)
 
 
 def parse_issue_ref(ref):
@@ -1221,6 +1225,23 @@ def package_issue_ref(cid):
     return f"{meta['repo']}#{number}"
 
 
+def our_history(led, repo):
+    """One line on what we already did in the repo, from the ledger: a rule for newcomers ("New to the
+    project? Comment here and it's yours") doesn't apply once we have merged PRs there."""
+    mine = [e for e in led["entries"] if (e.get("repo") or "").lower() == repo.lower()]
+    merged = [e for e in mine if e.get("status") == "merged"]
+    open_ = [e for e in mine if e.get("status") == "shipped"]
+    if not merged and not open_:
+        return "history none of our PRs here yet: we are new to this repo"
+    parts = []
+    if merged:
+        last = max(merged, key=lambda e: e.get("merged_at") or e.get("shipped_at") or "")
+        parts.append(f"{len(merged)} merged (last {last.get('pr_url', last['id'])})")
+    if open_:
+        parts.append(f"{len(open_)} open")
+    return "history our PRs here: " + ", ".join(parts)
+
+
 def cmd_issue(ref):
     """Print whether the issue is free; exit 1 when someone else holds it, so a run can gate on it.
     Given a package id, also exit 1 when its clone is off the package branch or has uncommitted changes."""
@@ -1243,6 +1264,7 @@ def cmd_issue(ref):
           f"{len(issue['comments']['nodes'])} comments, labels: {labels}")
     for line in lines:
         print("  " + line)
+    print("  " + our_history(load(), f"{owner}/{name}"))
     problem = clone_problem(meta) if meta else None
     if problem:
         print(f"clone: {problem}")

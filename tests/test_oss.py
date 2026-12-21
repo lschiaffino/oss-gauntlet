@@ -1747,6 +1747,21 @@ class Issue(OssTest):
         for body in ("O botão segue em português.", "Pego o valor do campo e salvo.", "Lo tomo como referencia."):
             self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
 
+    def test_a_newcomer_claim_rule_is_a_note_and_the_ledger_says_if_we_are_new(self):
+        body = "Acceptance criteria above.\n\nNew to the project? Comment here and it's yours. Questions welcome."
+        out = self.run_issue(issue_detail(body=body))
+        self.assertIn("note    claim first: \"New to the project? Comment here and it's yours\"", out)
+        self.assertIn("history none of our PRs here yet: we are new to this repo", out)
+        self.assertTrue(out.endswith("free\n"), out)
+        self.write_ledger([{"id": "a", "repo": "o/r", "status": "merged", "pr_url": "https://github.com/o/r/pull/3",
+                            "merged_at": "2026-12-18T00:00:00+00:00"},
+                           {"id": "b", "repo": "O/R", "status": "merged", "pr_url": "https://github.com/o/r/pull/5",
+                            "merged_at": "2026-12-19T00:00:00+00:00"},
+                           {"id": "c", "repo": "o/r", "status": "shipped", "pr_url": "https://github.com/o/r/pull/8"},
+                           {"id": "d", "repo": "x/y", "status": "merged"}])
+        out = self.run_issue(issue_detail(body=body))
+        self.assertIn("history our PRs here: 2 merged (last https://github.com/o/r/pull/5), 1 open", out)
+
     def test_plain_issues_get_no_claim_note(self):
         for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release.",
                      "The claim in the docs is wrong: the comment says to retry before failing."):
