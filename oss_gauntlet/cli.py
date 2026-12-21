@@ -27,8 +27,9 @@
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
   oss issue <o/r#N|id>    is the issue free? assignees, linked PRs, open PRs that mention it,
-                          and claims ("I'm working on this", /take) or offers ("happy to send
-                          a PR", also in the issue itself) in the last 30 days. Given a package
+                          and claims ("I'm working on this", /take), offers ("happy to send
+                          a PR", also in the issue itself) or a maintainer holding it for someone
+                          ("@bob this one is yours first") in the last 30 days. Given a package
                           id, checks the issue in contributions/<id>/meta.json (run it between
                           gates). Exits 1 when the issue is taken, or when the package's clone is
                           not on its branch or has uncommitted changes
@@ -1013,7 +1014,7 @@ def cmd_search(led, args):
     if check:
         why_taken = {}
         for why in taken.values():
-            kind = next((k for k in ("closed", "assigned", "open PR", "claimed", "offered") if k in why), "other")
+            kind = next((k for k in ("closed", "assigned", "open PR", "claimed", "offered", "reserved") if k in why), "other")
             why_taken[kind] = why_taken.get(kind, 0) + 1
         print(f"  hidden {len(taken)} taken issues" + (": " if taken else "")
               + ", ".join(f"{n} {w}" for w, n in sorted(why_taken.items(), key=lambda x: -x[1])))
@@ -1056,6 +1057,11 @@ OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer
                    r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
                    r"\b(is|would) a (PR|pull request) (be )?welcome", re.I)
 CLAIM_DAYS = 30
+# A maintainer holds the issue for someone ("@bob this one is yours first if you want it", "offered to him first",
+# "reserved for @amy"). ChurchCRM/CRM#13939 (2026-12-21) offered the fix to the author of an earlier PR first.
+RESERVED = re.compile(r"(@[\w-]+)\b[^.\n]{0,40}\b(is|it'?s) yours\b|"
+                      r"\b(offered|reserved|saved|kept|held)\b[^.\n]{0,20}\b(for|to)\s+(@[\w-]+|him|her|them)\b"
+                      r"[^.\n]{0,15}\bfirst\b|\b(reserved|saved|kept|held) for @[\w-]+", re.I)
 # The issue tells contributors to claim it before starting ("Comment `/claim` here to get assigned"). Not taken,
 # but nobody should start before the bot or a maintainer assigns it. Also keeps the instruction itself, written by
 # the maintainer, from reading as a claim.
@@ -1110,6 +1116,13 @@ def issue_report(issue, open_mentions, login, now_=None):
         if c is opening and CLAIM_FIRST.search(body):
             lines.append(f"note    claim first: \"{CLAIM_FIRST.search(body).group(0).strip()}\"")
             body = CLAIM_FIRST.sub("", body)
+        held = RESERVED.search(body)
+        handle = re.search(r"@([\w-]+)", held.group(0)) if held else None
+        if held and not (handle and handle.group(1).lower() == login):
+            lines.append(f"reserve {c['createdAt'][:10]} {who}: \"{held.group(0).strip()}\"")
+            blockers.append(f"reserved for {'@' + handle.group(1) if handle else 'someone else'} "
+                            f"on {c['createdAt'][:10]}")
+            continue
         m = CLAIM.search(body)
         if m:
             lines.append(f"claim   {c['createdAt'][:10]} {who}: \"{m.group(0).strip()}\"")

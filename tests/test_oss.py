@@ -1541,6 +1541,24 @@ class Issue(OssTest):
         self.assertIn("open PR https://x/pull/9", out)
         self.assertNotIn("pull/10", out)
 
+    def test_an_issue_held_for_someone_else_is_taken(self):
+        # ChurchCRM/CRM#13939: the body offers it to the author of an earlier PR, then a maintainer pings him.
+        out = self.run_issue(issue_detail(
+            body="Credit: this is the fix from #13926; the issue is offered to him first.",
+            comments=[("hazel", 1, "@sidman-labs this one is yours first if you want it: just reply here.")]))
+        self.assertIn("taken: reserved for someone else", out)
+        self.assertIn("reserved for @sidman-labs", out)
+        self.assertIn('reserve ', out)
+        self.assertIn("reserved for @amy", self.run_issue(issue_detail(comments=[("m", 2, "Reserved for @amy until Friday.")])))
+
+    def test_an_issue_held_for_us_or_old_holds_do_not_block(self):
+        self.assertTrue(self.run_issue(issue_detail(comments=[("m", 1, "@me this one is yours first.")])).strip()
+                        .endswith("free"))
+        self.assertTrue(self.run_issue(issue_detail(comments=[("m", 40, "@bob it's yours if you want it")])).strip()
+                        .endswith("free"))
+        for body in ("The choice is yours.", "I offered to help first, then got busy.", "Is this yours, @bob?"):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("x", 1, body)])).strip().endswith("free"), body)
+
     def test_recent_claims_count_and_old_ones_do_not(self):
         out = self.run_issue(issue_detail(comments=[("amy", 40, "I'm working on this"),
                                                     ("bob", 3, "Hi! I'd like to work on this one."),
