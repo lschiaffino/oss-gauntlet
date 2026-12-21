@@ -19,6 +19,13 @@ FAKE_GH = textwrap.dedent("""\
     args = " ".join(sys.argv[1:])
     with open(os.environ["FAKE_GH_LOG"], "a") as f:
         f.write(args + "\\n")
+    flaky = os.environ.get("FAKE_GH_FAIL_ONCE")  # "prefix|marker file": fail the first matching call only
+    if flaky:
+        prefix, marker = flaky.split("|")
+        if args.startswith(prefix) and not os.path.exists(marker):
+            open(marker, "w").close()
+            sys.stderr.write('Post "https://api.github.com/graphql": dial tcp 1.2.3.4:443: connect: operation timed out')
+            sys.exit(1)
     with open(os.environ["FAKE_GH_RULES"]) as f:
         rules = json.load(f)
     for prefix, out, code in rules:
@@ -83,7 +90,8 @@ class OssTest(unittest.TestCase):
         self.rules([])
         inherited = {k: v for k, v in os.environ.items() if not k.startswith("OSS_")}
         self.env = dict(inherited, PATH=bindir + os.pathsep + os.environ["PATH"], OSS_HOME=self.home,
-                        OSS_GH_USER="me", FAKE_GH_RULES=self.rules_path, FAKE_GH_LOG=self.log_path)
+                        OSS_GH_USER="me", FAKE_GH_RULES=self.rules_path, FAKE_GH_LOG=self.log_path,
+                        OSS_RETRY_WAIT="0")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -943,6 +951,30 @@ class Search(OssTest):
         self.assertIn("search 6/6: games 'pixel-art' [help wanted]", r.stderr)
         self.assertIn("seed seed/one", r.stderr)
         self.assertNotIn("search 1/6", r.stdout)  # progress never mixes with the results
+
+    def test_a_network_failure_is_retried_once(self):
+        self.env.update(FAKE_GH_FAIL_ONCE="search issues|" + os.path.join(self.home, "failed"))
+        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+                    ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
+        r = self.oss("search", "games")
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("search issues")]), 3)  # 2 labels + 1 retry
+        self.assertIn("retrying gh search issues: Post", r.stderr)
+        self.assertNotIn("warning:", r.stderr)
+        self.assertIn("a/b#1", r.stdout)
+        self.assertNotIn("incomplete", r.stdout)
+
+    def test_a_search_that_keeps_failing_is_reported_as_incomplete(self):
+        self.rules([["search issues", "HTTP 502: Bad Gateway", 1]])
+        r = self.oss("search", "games")
+        self.assertEqual(len(self.gh_calls()), 4)  # each of the 2 searches tried twice
+        self.assertIn("warning: gh search issues failed: HTTP 502", r.stderr)
+        self.assertIn("incomplete: 2 searches failed twice", r.stdout)
+
+    def test_a_bad_query_is_not_retried(self):
+        self.rules([["search issues", "Invalid search query", 1]])
+        r = self.oss("search", "games")
+        self.assertEqual(len(self.gh_calls()), 2)
+        self.assertNotIn("retrying", r.stderr)
 
     def test_a_single_topic(self):
         self.rules([["search issues", "[]", 0]])

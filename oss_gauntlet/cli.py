@@ -76,6 +76,7 @@ Environment:
                  ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
+  OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
 """
 import json
 import os
@@ -874,15 +875,31 @@ def topics():
     return out
 
 
+# Failures worth one more try: the network or GitHub's side, not a bad query. On 2026-12-21 one `--fresh` search
+# died on "dial tcp ...: operation timed out" and its issues were silently missing from the list.
+TRANSIENT = re.compile(r"dial tcp|timed? ?out|timeout|connection (reset|refused)|\bEOF\b|TLS handshake|"
+                       r"no such host|HTTP 5\d\d|\b50[234]\b|temporarily unavailable", re.I)
+GH_FAILURES = []  # the commands gh_json gave up on, for the summary
+
+
 def gh_json(cmd):
-    """Parsed JSON output of a gh command, or [] (with a warning) when it fails."""
-    r = subprocess.run(cmd, text=True, capture_output=True)
-    if r.returncode == 0:
-        try:
-            return json.loads(r.stdout or "[]")
-        except ValueError:
-            pass
-    print(f"warning: {' '.join(cmd[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}", file=sys.stderr)
+    """Parsed JSON output of a gh command, or [] (with a warning) when it fails. A network or server error
+    is retried once after OSS_RETRY_WAIT seconds (default 5)."""
+    for attempt in (1, 2):
+        r = subprocess.run(cmd, text=True, capture_output=True)
+        if r.returncode == 0:
+            try:
+                return json.loads(r.stdout or "[]")
+            except ValueError:
+                pass
+        err = (r.stderr or r.stdout).strip()
+        if attempt == 1 and r.returncode != 0 and TRANSIENT.search(err):
+            print(f"retrying {' '.join(cmd[:3])}: {err[:120]}", file=sys.stderr, flush=True)
+            time.sleep(float(os.environ.get("OSS_RETRY_WAIT", "5")))
+            continue
+        break
+    print(f"warning: {' '.join(cmd[:3])} failed: {err[:200]}", file=sys.stderr)
+    GH_FAILURES.append(cmd)
     return []
 
 
@@ -1011,6 +1028,9 @@ def cmd_search(led, args):
     kept = len({i["repo"] for i in rows})
     print(f"\n{len(rows)} issues in {kept} repos ({len(found)} found in {len(repos)} repos, "
           f"{len(dropped)} repos dropped, {scope})")
+    if GH_FAILURES:
+        print(f"  incomplete: {len(GH_FAILURES)} search{'es' if len(GH_FAILURES) != 1 else ''} failed twice "
+              f"(see the warnings on stderr), run it again for the full list")
     if check:
         why_taken = {}
         for why in taken.values():
