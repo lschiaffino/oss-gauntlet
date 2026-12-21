@@ -23,6 +23,12 @@
                           gate 1: put only the fix files back to the base branch, run the test
                           (must fail), restore them even when interrupted, run it again (must
                           pass) and append both results to gauntlet.md. Exits 1 unless it reproduces
+  oss baseline <id> <test>... -- <command>
+                          run tests that fail on the package branch against the base in a
+                          temporary git worktree (never a stash in the clone), one run per test
+                          (`{}` in the command marks where the test goes, else it is appended),
+                          and say which failures exist on the base too. Appends to gauntlet.md;
+                          exits 1 when a test passes on the base (the branch broke it)
   oss skip <id> "reason"  drop a package and record why
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
@@ -87,6 +93,7 @@ Environment:
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1857,6 +1864,86 @@ def cmd_reproduce(args):
         sys.exit(1)
 
 
+# Untracked dependency dirs a worktree doesn't get from git; linked from the clone so the base runs with them.
+DEP_DIRS = ("node_modules", ".venv", "venv", "vendor")
+
+
+def cmd_baseline(args):
+    """Tell pre-existing failures from ones the branch caused, without touching the clone: check out the base in
+    a temporary `git worktree`, run each test there, and remove the worktree in a finally. On 2026-12-21 13
+    Aletheore tests failed under `pytest -n auto` on master and on the branch, and checking that by hand meant
+    a stash in the clone while the suite was still running in it."""
+    if "--" not in args or args.index("--") < 2 or args.index("--") == len(args) - 1:
+        sys.exit("usage: oss baseline <id> <test>... -- <command>")
+    i = args.index("--")
+    cid, tests, cmd = args[0], args[1:i], args[i + 1:]
+    meta = package_meta(cid)
+    if meta is None:
+        sys.exit(f"no package {cid} (contributions/{cid}/meta.json)")
+    if not meta.get("clone") or not meta.get("base"):
+        sys.exit(f"contributions/{cid}/meta.json has no clone and base")
+    clone = os.path.join(HOME, meta["clone"])
+    if not os.path.isdir(clone):
+        sys.exit(f"the clone {meta['clone']} is missing")
+    base = base_ref(clone, meta["base"])
+    if not base:
+        sys.exit(f"can't find {meta['base']} or origin/{meta['base']} in {meta['clone']}")
+
+    def command(test):
+        if any("{}" in c for c in cmd):
+            return [c.replace("{}", test) for c in cmd]
+        if len(cmd) == 1:
+            return [f"{cmd[0]} {shlex.quote(test)}"]
+        return cmd + [test]
+
+    import signal
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="oss-baseline-")
+    tree = os.path.join(tmp, os.path.basename(os.path.normpath(clone)))
+    results = []
+    previous = signal.signal(signal.SIGTERM, _interrupt)
+    try:
+        r = subprocess.run(["git", "worktree", "add", "--detach", tree, base], cwd=clone, text=True,
+                           capture_output=True)
+        if r.returncode != 0:
+            sys.exit(f"git worktree add failed: {r.stderr.strip()}")
+        for d in DEP_DIRS:
+            src = os.path.join(clone, d)
+            if os.path.isdir(src) and not os.path.exists(os.path.join(tree, d)):
+                os.symlink(os.path.realpath(src), os.path.join(tree, d))
+        for t in tests:
+            c = command(t)
+            print(f"on {meta['base']} ({base[:10]}): {' '.join(c)}", flush=True)
+            code, out = run_test(c, tree)
+            results.append((t, code, out))
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=clone, capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+        subprocess.run(["git", "worktree", "prune"], cwd=clone, capture_output=True)
+        signal.signal(signal.SIGTERM, previous)
+
+    broke = [t for t, code, _ in results if code == 0]
+    block = [f"## Baseline (oss baseline, {now()[:16].replace('T', ' ')} UTC)", "",
+             f"Tests that fail on the branch, run on {meta['base']} ({base[:10]}) in a temporary worktree",
+             f"Command: `{' '.join(cmd)}`", ""]
+    for t, code, out in results:
+        verdict = "passes on the base: the branch broke it" if code == 0 else "fails on the base too: pre-existing"
+        block += [f"- `{t}`: exit {code}, {verdict}"]
+        if code != 0:
+            block += ["```", tail(out, 6), "```"]
+    block += ["", f"Result: {len(results) - len(broke)} of {len(results)} pre-existing"
+              + (f"; caused by the branch: {', '.join(broke)}" if broke else ""), ""]
+    path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
+    sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
+    with open(path, "a") as f:
+        f.write(sep + "\n".join(block))
+    for t, code, _ in results:
+        print(f"  {t}: {'passes on the base (the branch broke it)' if code == 0 else 'fails on the base too'}")
+    print(f"{len(results) - len(broke)} of {len(results)} pre-existing; appended to contributions/{cid}/gauntlet.md")
+    if broke:
+        sys.exit(1)
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -1909,6 +1996,8 @@ def main(argv):
         cmd_blocklist(a[1:])
     elif c == "ack" and len(a) > 1:
         cmd_ack(led, a[1], a[2] if len(a) > 2 else None)
+    elif c == "baseline":
+        cmd_baseline(a[1:])
     elif c == "reproduce":
         cmd_reproduce(a[1:])
     elif c == "skip" and len(a) > 2:

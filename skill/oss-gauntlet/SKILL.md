@@ -113,6 +113,8 @@ Each gate writes pass/fail + evidence into `contributions/<id>/gauntlet.md`.
    `.github/workflows`). Paste the command and the tail of the output. Run each CI step
    in its own subshell `( ... )` so a `cd` in one step can't break the next. Shell is zsh:
    it doesn't word-split `$VAR`, so write paths out literally.
+   Tests that fail on the branch: `bin/oss baseline <id> <test>... -- <command>` runs them on the
+   base in a temporary worktree and says which failures are pre-existing (never stash in the clone).
 3. **Static** - lint, typecheck, format check exactly as CI does. Zero new warnings.
 4. **Minimal** - `git diff --stat origin/<default>`: only files needed; under the size budget;
    no unrelated formatting, no lockfile churn unless required.

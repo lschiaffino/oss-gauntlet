@@ -679,6 +679,58 @@ class Reproduce(OssTest):
         self.assertEqual(self.read(self.lib), "x = 1\ny = 2\n")
 
 
+class Baseline(OssTest):
+    """2026-12-21: 13 Aletheore tests failed on the branch and on master; telling them apart by hand meant a
+    stash in the clone. `oss baseline` runs them on the base in a temporary worktree and leaves the clone alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.package("a", issue=7)
+        self.clone = os.path.join(self.home, "work", "r")
+        self.gauntlet = os.path.join(self.home, "contributions", "a", "gauntlet.md")
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def worktrees(self):
+        out = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=self.clone, text=True, capture_output=True).stdout
+        return out.count("worktree ")
+
+    def test_pre_existing_failures_and_ones_the_branch_caused(self):
+        r = self.oss("baseline", "a", "x", "z", "--", "python3", "-c", "import lib; assert lib.{} == 1", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("x: passes on the base (the branch broke it)", r.stdout)
+        self.assertIn("z: fails on the base too", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("## Baseline (oss baseline", g)
+        self.assertIn("has no attribute 'z'", g)
+        self.assertIn("Result: 1 of 2 pre-existing; caused by the branch: x", g)
+        self.assertEqual(self.read(os.path.join(self.clone, "lib.py")), "x = 1\ny = 2\n")
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_all_pre_existing_exits_0_and_runs_on_the_base_not_the_branch(self):
+        r = self.oss("baseline", "a", "y", "--", "python3 -c 'import lib; lib.{}'")
+        self.assertIn("1 of 1 pre-existing", r.stdout)
+        self.assertIn("Result: 1 of 1 pre-existing\n", self.read(self.gauntlet))
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_the_test_is_appended_and_dependency_dirs_are_linked(self):
+        os.makedirs(os.path.join(self.clone, "node_modules"))
+        with open(os.path.join(self.clone, "node_modules", "dep.txt"), "w") as f:
+            f.write("dep\n")
+        r = self.oss("baseline", "a", "node_modules/dep.txt", "node_modules/none.txt", "--", "test -f", ok=False)
+        self.assertIn("node_modules/dep.txt: passes on the base", r.stdout)
+        self.assertIn("node_modules/none.txt: fails on the base too", r.stdout)
+        self.assertTrue(os.path.isfile(os.path.join(self.clone, "node_modules", "dep.txt")))
+
+    def test_usage_and_unknown_package(self):
+        self.assertIn("usage: oss baseline", self.oss("baseline", "a", "--", "true", ok=False).stderr)
+        self.assertIn("usage: oss baseline", self.oss("baseline", "a", "t", ok=False).stderr)
+        self.assertIn("no package b", self.oss("baseline", "b", "t", "--", "true", ok=False).stderr)
+        self.assertEqual(self.read(self.gauntlet), "all green\n")
+
+
 class ClaSigned(OssTest):
     """2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA. Once the owner signed a CLA,
     interests.yaml lists it and packages there stop waiting."""
