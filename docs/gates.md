@@ -10,8 +10,10 @@ evidence (commands and the tail of their output). `oss ship` refuses a package w
 **Passes when** the new test fails on the default branch and passes with the fix. For a
 feature, the test exercises the new behavior.
 
-**Evidence:** the test command run twice, with the fix stashed and with it back, and the
-failure message from the first run.
+**Evidence:** the test command run twice, with the fix files as on the base branch and with
+them back, and the failure message from the first run. `oss reproduce <id> <fix files>... --
+<test command>` does both runs, puts the fix back even when interrupted, and appends the
+result to `gauntlet.md`. Name only the fix files: the new test has to stay in place.
 
 **Caught:** a test that passes on the default branch proves nothing. A stronger form is a
 mutation: on vshulcz/deja-vu#6801 the run removed the new empty-span filter, swapped an order

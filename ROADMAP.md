@@ -18,7 +18,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` and `oss issue <id>` check that the clone is on the package branch with a clean tree (2026-12-20: nilaway's `make golden-test` checks out the base branch; stopping it left HEAD detached on main, a suite run tested main instead of the fix, and an amend landed on the wrong commit)
 - [x] `oss doctor` / `oss add` read `needs_cla` against a list of CLAs Lauta signed (`cla_signed` in interests.yaml), so a repo whose CLA is already signed ships without waiting (2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA)
 - [x] `"draft": true` in `meta.json` makes `oss ship` open the PR as a draft (2026-12-19: F3-Nation/f3-nation asks outside PRs to start as drafts)
-- [ ] `oss reproduce <id> <path>... -- <test command>`: stash only the fix files, run the test (must fail), restore them in a `finally`, run it again (must pass) and append both results to `gauntlet.md` (2026-12-21: a hand-written `git stash; test; git stash pop` chain was interrupted and left the fix stashed, and an earlier `git stash` of everything stashed the new test too, so the "fails without the fix" run proved nothing)
+- [x] `oss reproduce <id> <path>... -- <test command>`: stash only the fix files, run the test (must fail), restore them in a `finally`, run it again (must pass) and append both results to `gauntlet.md` (2026-12-21: a hand-written `git stash; test; git stash pop` chain was interrupted and left the fix stashed, and an earlier `git stash` of everything stashed the new test too, so the "fails without the fix" run proved nothing)
 
 ## Finding work
 

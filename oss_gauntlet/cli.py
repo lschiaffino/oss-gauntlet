@@ -19,6 +19,10 @@
                           changes
   oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
+  oss reproduce <id> <fix path>... -- <test command>
+                          gate 1: put only the fix files back to the base branch, run the test
+                          (must fail), restore them even when interrupted, run it again (must
+                          pass) and append both results to gauntlet.md. Exits 1 unless it reproduces
   oss skip <id> "reason"  drop a package and record why
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
@@ -1673,6 +1677,112 @@ def cmd_doctor():
         sys.exit(1)
 
 
+def base_ref(clone, base):
+    """The commit the package branched from: merge-base with origin/<base>, else with <base>."""
+    for ref in (f"origin/{base}", base):
+        r = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=clone, text=True, capture_output=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    return None
+
+
+def run_test(cmd, cwd):
+    """Run the test command in the clone: (exit code, combined output). One argument runs through the shell."""
+    if len(cmd) == 1:
+        r = subprocess.run(cmd[0], cwd=cwd, shell=True, text=True, capture_output=True)
+    else:
+        r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def tail(text, n=12):
+    lines = text.rstrip().splitlines()
+    return "\n".join(lines[-n:]) if lines else "(no output)"
+
+
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def cmd_reproduce(args):
+    """Gate 1 without hand-written stash chains: put only the fix files back to the base version, run the test
+    (must fail), restore them in a finally (also on Ctrl-C or SIGTERM), run it again (must pass), and append
+    both results to gauntlet.md. On 2026-12-21 an interrupted `git stash; test; git stash pop` left the fix
+    stashed, and a `git stash` of everything had stashed the new test too, so the failing run proved nothing."""
+    if "--" not in args or args.index("--") < 2 or args.index("--") == len(args) - 1:
+        sys.exit("usage: oss reproduce <id> <fix path>... -- <test command>")
+    i = args.index("--")
+    cid, paths, cmd = args[0], args[1:i], args[i + 1:]
+    meta = package_meta(cid)
+    if meta is None:
+        sys.exit(f"no package {cid} (contributions/{cid}/meta.json)")
+    if not meta.get("clone") or not meta.get("base"):
+        sys.exit(f"contributions/{cid}/meta.json has no clone and base")
+    clone = os.path.join(HOME, meta["clone"])
+    if not os.path.isdir(clone):
+        sys.exit(f"the clone {meta['clone']} is missing")
+    base = base_ref(clone, meta["base"])
+    if not base:
+        sys.exit(f"can't find {meta['base']} or origin/{meta['base']} in {meta['clone']}")
+    root = os.path.realpath(clone)
+    saved, originals = {}, {}
+    for p in paths:
+        full = os.path.join(clone, p)
+        if os.path.isabs(p) or not os.path.realpath(full).startswith(root + os.sep):
+            sys.exit(f"{p} is not a path inside the clone")
+        if not os.path.isfile(full):
+            sys.exit(f"{p} does not exist in {meta['clone']}")
+        with open(full, "rb") as f:
+            saved[p] = f.read()
+        r = subprocess.run(["git", "show", f"{base}:{p}"], cwd=clone, capture_output=True)
+        originals[p] = r.stdout if r.returncode == 0 else None  # None: the fix adds the file
+        if originals[p] == saved[p]:
+            sys.exit(f"{p} is the same as on {meta['base']}: it is not part of the fix")
+
+    import signal
+    previous = signal.signal(signal.SIGTERM, _interrupt)
+    try:
+        for p, data in originals.items():
+            full = os.path.join(clone, p)
+            if data is None:
+                os.remove(full)
+            else:
+                with open(full, "wb") as f:
+                    f.write(data)
+        print(f"without the fix ({', '.join(paths)} as on {meta['base']}): {' '.join(cmd)}", flush=True)
+        before = run_test(cmd, clone)
+    finally:
+        for p, data in saved.items():
+            with open(os.path.join(clone, p), "wb") as f:
+                f.write(data)
+        signal.signal(signal.SIGTERM, previous)
+    print("with the fix", flush=True)
+    after = run_test(cmd, clone)
+    ok = before[0] != 0 and after[0] == 0
+    why = []
+    if before[0] == 0:
+        why.append("the test passes without the fix, so it does not reproduce the issue")
+    if after[0] != 0:
+        why.append("the test fails with the fix")
+    verdict = "pass" if ok else "fail"
+    block = [f"## Gate 1 - Reproduce (oss reproduce, {now()[:16].replace('T', ' ')} UTC)", "",
+             f"Fix files put back to {meta['base']} ({base[:10]}): {', '.join(paths)}",
+             f"Command: `{' '.join(cmd)}`", "",
+             f"Without the fix: exit {before[0]}", "```", tail(before[1]), "```", "",
+             f"With the fix: exit {after[0]}", "```", tail(after[1]), "```", "",
+             f"Result: {verdict}" + (f" ({'; '.join(why)})" if why else ""), ""]
+    path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
+    sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
+    with open(path, "a") as f:
+        f.write(sep + "\n".join(block))
+    print(f"without the fix: exit {before[0]}, with the fix: exit {after[0]}: {verdict}")
+    for w in why:
+        print(f"  {w}")
+    print(f"appended to contributions/{cid}/gauntlet.md")
+    if not ok:
+        sys.exit(1)
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -1725,6 +1835,8 @@ def main(argv):
         cmd_blocklist(a[1:])
     elif c == "ack" and len(a) > 1:
         cmd_ack(led, a[1], a[2] if len(a) > 2 else None)
+    elif c == "reproduce":
+        cmd_reproduce(a[1:])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

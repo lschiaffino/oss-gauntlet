@@ -589,6 +589,84 @@ class ShipCloneState(OssTest):
         self.assertTrue(r.stdout.endswith("free\n"), r.stdout)
 
 
+class Reproduce(OssTest):
+    """2026-12-21: an interrupted `git stash; test; git stash pop` left a fix stashed, and stashing everything
+    took the new test with it. `oss reproduce` swaps only the fix files and always puts them back."""
+
+    TEST = "python3 -c 'import lib; assert lib.y == 2'"
+
+    def setUp(self):
+        super().setUp()
+        self.package("a", issue=7)
+        self.clone = os.path.join(self.home, "work", "r")
+        self.lib = os.path.join(self.clone, "lib.py")
+        self.gauntlet = os.path.join(self.home, "contributions", "a", "gauntlet.md")
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def test_a_test_that_fails_without_the_fix_and_passes_with_it(self):
+        r = self.oss("reproduce", "a", "lib.py", "--", self.TEST)
+        self.assertIn("without the fix: exit 1, with the fix: exit 0: pass", r.stdout)
+        self.assertEqual(self.read(self.lib), "x = 1\ny = 2\n")
+        g = self.read(self.gauntlet)
+        self.assertTrue(g.startswith("all green\n\n## Gate 1 - Reproduce"), g)
+        self.assertIn("Fix files put back to main", g)
+        self.assertIn("has no attribute 'y'", g)
+        self.assertIn("Result: pass", g)
+
+    def test_uncommitted_fix_edits_are_kept(self):
+        with open(self.lib, "a") as f:
+            f.write("z = 3\n")
+        self.oss("reproduce", "a", "lib.py", "--", self.TEST)
+        self.assertEqual(self.read(self.lib), "x = 1\ny = 2\nz = 3\n")
+
+    def test_a_test_that_passes_without_the_fix_fails_the_gate(self):
+        r = self.oss("reproduce", "a", "lib.py", "--", "true", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("passes without the fix", r.stdout)
+        self.assertIn("Result: fail", self.read(self.gauntlet))
+        self.assertEqual(self.read(self.lib), "x = 1\ny = 2\n")
+
+    def test_a_file_the_fix_adds_is_removed_for_the_first_run_and_comes_back(self):
+        with open(os.path.join(self.clone, "new.py"), "w") as f:
+            f.write("ok = True\n")
+        git("add", "new.py", cwd=self.clone)
+        git("commit", "-q", "-m", "add", cwd=self.clone)
+        r = self.oss("reproduce", "a", "new.py", "--", "test", "-f", "new.py")
+        self.assertIn("exit 1, with the fix: exit 0: pass", r.stdout)
+        self.assertEqual(self.read(os.path.join(self.clone, "new.py")), "ok = True\n")
+
+    def test_a_path_without_changes_or_outside_the_clone_is_refused(self):
+        upstream = self.clone + ".upstream"
+        with open(os.path.join(upstream, "same.py"), "w") as f:
+            f.write("s = 1\n")
+        git("add", "same.py", cwd=upstream)
+        git("commit", "-q", "-m", "same", cwd=upstream)
+        git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main", cwd=self.clone)
+        r = self.oss("reproduce", "a", "same.py", "--", "true", ok=False)
+        self.assertIn("same.py is the same as on main: it is not part of the fix", r.stderr)
+        r = self.oss("reproduce", "a", "../r.upstream/lib.py", "--", "true", ok=False)
+        self.assertIn("is not a path inside the clone", r.stderr)
+        r = self.oss("reproduce", "a", "lib.py", ok=False)
+        self.assertIn("usage: oss reproduce", r.stderr)
+        self.assertEqual(self.read(self.gauntlet), "all green\n")
+
+    def test_the_fix_comes_back_when_the_run_is_killed(self):
+        p = subprocess.Popen([sys.executable, OSS, "reproduce", "a", "lib.py", "--", "sleep", "30"], env=self.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.time() + 10
+        while self.read(self.lib) != "x = 1\n" and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.read(self.lib), "x = 1\n")
+        time.sleep(0.2)
+        p.terminate()
+        p.communicate(timeout=10)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.read(self.lib), "x = 1\ny = 2\n")
+
+
 class ClaSigned(OssTest):
     """2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA. Once the owner signed a CLA,
     interests.yaml lists it and packages there stop waiting."""
