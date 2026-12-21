@@ -18,6 +18,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` and `oss issue <id>` check that the clone is on the package branch with a clean tree (2026-12-20: nilaway's `make golden-test` checks out the base branch; stopping it left HEAD detached on main, a suite run tested main instead of the fix, and an amend landed on the wrong commit)
 - [x] `oss doctor` / `oss add` read `needs_cla` against a list of CLAs Lauta signed (`cla_signed` in interests.yaml), so a repo whose CLA is already signed ships without waiting (2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA)
 - [x] `"draft": true` in `meta.json` makes `oss ship` open the PR as a draft (2026-12-19: F3-Nation/f3-nation asks outside PRs to start as drafts)
+- [ ] `oss reproduce <id> <path>... -- <test command>`: stash only the fix files, run the test (must fail), restore them in a `finally`, run it again (must pass) and append both results to `gauntlet.md` (2026-12-21: a hand-written `git stash; test; git stash pop` chain was interrupted and left the fix stashed, and an earlier `git stash` of everything stashed the new test too, so the "fails without the fix" run proved nothing)
 
 ## Finding work
 
@@ -35,6 +36,8 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
 - [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it
 - [x] `oss issue`: claims in Portuguese and Spanish ("eu pego", "pego esta", "yo lo tomo"), and "comente **eu pego**" as a claim-first note (2026-12-19, two DeskcommCRM issues read as free)
+- [ ] `oss search`: collapse a burst of near-identical issues from one repo into one line with a count (2026-12-21: 29 symfony/symfony "Missing translations for <lang>" issues filled most of the `--fresh` list)
+- [ ] `oss issue`: note "New to the project? Comment here and it's yours" as claim-first for newcomers, and say whether we already have merged PRs in the repo (2026-12-21, MustacheCase/zanadir#931)
 - [x] `oss issue` / `search --check`: an issue a maintainer holds for someone ("@bob this one is yours first", "offered to him first", "reserved for @amy") is taken (2026-12-21, ChurchCRM/CRM#13939 read as free)
 - [x] `oss search`: retry a search once when GitHub can't be reached (2026-12-21: one `--fresh` language search died on `dial tcp ... operation timed out` and its issues were silently missing from the list)
 
