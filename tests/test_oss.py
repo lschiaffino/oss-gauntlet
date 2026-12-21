@@ -1762,6 +1762,15 @@ class Issue(OssTest):
         out = self.run_issue(issue_detail(body=body))
         self.assertIn("history our PRs here: 2 merged (last https://github.com/o/r/pull/5), 1 open", out)
 
+    def test_typographic_apostrophes_count(self):
+        # msoedov/agentic_security#519 (2026-12-21): "I’m working on this" with a curly apostrophe read as free
+        for body in ("I\u2019m working on this and will open a focused PR.", "I\u2019ll take this one",
+                     "I\u02bcd like to work on this"):
+            self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+        out = self.run_issue(issue_detail(body="New here? Comment and it\u2019s yours."))
+        self.assertIn("note    claim first: \"New here? Comment and it's yours\"", out)
+        self.assertIn("reserved for @bob", self.run_issue(issue_detail(comments=[("own", 1, "@bob it\u2019s yours")])))
+
     def test_plain_issues_get_no_claim_note(self):
         for body in ("It breaks when I comment out line 3.", "Assigned labels are wrong before the release.",
                      "The claim in the docs is wrong: the comment says to retry before failing."):

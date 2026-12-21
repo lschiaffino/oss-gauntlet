@@ -1115,6 +1115,9 @@ OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer
                    r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
                    r"\b(is|would) a (PR|pull request) (be )?welcome", re.I)
 CLAIM_DAYS = 30
+# The patterns spell the apostrophe as ', but phones and editors write I’m, it’s (msoedov/agentic_security#519,
+# 2026-12-21: "I’m working on this" read as free). Bodies are matched with every apostrophe made plain.
+APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u00b4": "'"})
 # A maintainer holds the issue for someone ("@bob this one is yours first if you want it", "offered to him first",
 # "reserved for @amy"). ChurchCRM/CRM#13939 (2026-12-21) offered the fix to the author of an earlier PR first.
 RESERVED = re.compile(r"(@[\w-]+)\b[^.\n]{0,40}\b(is|it'?s) yours\b|"
@@ -1173,7 +1176,7 @@ def issue_report(issue, open_mentions, login, now_=None):
         when = datetime.fromisoformat(c["createdAt"].replace("Z", "+00:00"))
         if when < since or who.lower() == login:
             continue
-        body = c.get("body") or ""
+        body = (c.get("body") or "").translate(APOSTROPHES)
         if c is opening and CLAIM_FIRST.search(body):
             lines.append(f"note    claim first: \"{CLAIM_FIRST.search(body).group(0).strip()}\"")
             body = CLAIM_FIRST.sub("", body)
