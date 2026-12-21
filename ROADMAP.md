@@ -15,7 +15,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` rechecks the issue right before publishing (still open, unassigned, no linked PR)
 - [x] `oss add` validates `meta.json` per type (`pr` needs branch, base, clone, title; `comment` needs issue and issue_url)
 - [x] A cheap recheck of the issue between gates (`oss issue` after the build, before the cold review): on 2026-12-19 another PR for harehare/mq#3264 opened while our Rust build and gates ran (1.5 h), and the green package was thrown away
-- [ ] `oss ship` and `oss issue <id>` check that the clone is on the package branch with a clean tree (2026-12-20: nilaway's `make golden-test` checks out the base branch; stopping it left HEAD detached on main, a suite run tested main instead of the fix, and an amend landed on the wrong commit)
+- [x] `oss ship` and `oss issue <id>` check that the clone is on the package branch with a clean tree (2026-12-20: nilaway's `make golden-test` checks out the base branch; stopping it left HEAD detached on main, a suite run tested main instead of the fix, and an amend landed on the wrong commit)
 - [ ] `oss doctor` / `oss add` read `needs_cla` against a list of CLAs Lauta signed (`cla_signed` in interests.yaml), so a repo whose CLA is already signed ships without waiting (2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA)
 - [x] `"draft": true` in `meta.json` makes `oss ship` open the PR as a draft (2026-12-19: F3-Nation/f3-nation asks outside PRs to start as drafts)
 

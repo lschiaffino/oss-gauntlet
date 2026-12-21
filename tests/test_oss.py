@@ -44,6 +44,30 @@ def issue(state="OPEN", assignees=(), linked=(), referenced=()):
     }}}})
 
 
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@x", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, env=GIT_ENV, check=True, capture_output=True)
+
+
+def make_checkout(path, branch):
+    """The clone of a package: a real clone of a one-commit upstream main, on branch with one more commit."""
+    upstream = path + ".upstream"
+    os.makedirs(upstream)
+    git("init", "-q", "-b", "main", cwd=upstream)
+    with open(os.path.join(upstream, "lib.py"), "w") as f:
+        f.write("x = 1\n")
+    git("add", "lib.py", cwd=upstream)
+    git("commit", "-q", "-m", "init", cwd=upstream)
+    git("clone", "-q", upstream, path, cwd=os.path.dirname(upstream))
+    git("checkout", "-q", "-b", branch, cwd=path)
+    with open(os.path.join(path, "lib.py"), "a") as f:
+        f.write("y = 2\n")
+    git("commit", "-q", "-am", "fix", cwd=path)
+
+
 class OssTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -89,13 +113,16 @@ class OssTest(unittest.TestCase):
         with open(os.path.join(self.home, "ledger.json"), "w") as f:
             json.dump({"entries": entries}, f)
 
-    def package(self, cid, repo="o/r", gauntlet=True, **meta):
+    def package(self, cid, repo="o/r", gauntlet=True, checkout=True, **meta):
         d = os.path.join(self.home, "contributions", cid)
         os.makedirs(d)
         m = {"id": cid, "type": "pr", "repo": repo, "branch": "fix/1", "base": "main", "title": "Fix",
              "clone": "work/r", **meta}
         with open(os.path.join(d, "meta.json"), "w") as f:
             json.dump(m, f)
+        clone = m.get("clone") and m.get("branch") and os.path.join(self.home, m["clone"])
+        if checkout and m["type"] == "pr" and clone and not os.path.exists(clone):
+            make_checkout(clone, m["branch"])
         if gauntlet:
             with open(os.path.join(d, "gauntlet.md"), "w") as f:
                 f.write("all green\n")
@@ -302,6 +329,10 @@ FAKE_GIT = textwrap.dedent("""\
         f.write(os.getcwd() + ": " + args + "\\n")
     if args == "remote":
         print(os.environ.get("FAKE_GIT_REMOTES", "origin").replace(",", "\\n"))
+    if args == "rev-parse --abbrev-ref HEAD":
+        print(os.environ.get("FAKE_GIT_HEAD", "fix/1"))
+    if args.startswith("status --porcelain"):
+        sys.stdout.write(os.environ.get("FAKE_GIT_STATUS", ""))
     if args.startswith("push") and os.environ.get("FAKE_GIT_PUSH_FAILS"):
         sys.stderr.write("rejected\\n")
         sys.exit(1)
@@ -349,7 +380,7 @@ class ShipEndToEnd(FakeGitTest):
         self.assertIn('select(.owner.login=="me")', gh[1])
         self.assertEqual(gh[2], "pr create -R o/r --head me:fix/1 --base main --title Fix --body-file "
                                 + os.path.join(d, "pr.md"))
-        git = [a for cwd, a in self.git_calls() if not a.startswith(("log", "diff"))]
+        git = [a for cwd, a in self.git_calls() if not a.startswith(("log", "diff", "rev-parse", "status"))]
         self.assertEqual(git, ["remote", "remote add fork https://github.com/me/r.git", "push -u fork fix/1"])
         self.assertEqual({os.path.realpath(cwd) for cwd, _ in self.git_calls()}, {self.clone})
         e = self.ledger()["entries"][0]
@@ -416,7 +447,7 @@ class ShipFollowup(FakeGitTest):
     def test_followup_pushes_comments_and_archives_the_reply(self):
         d = self.add_followup()
         self.oss("ship", "a", "--yes")
-        self.assertEqual([a for _, a in self.git_calls() if not a.startswith(("log", "diff"))], ["push fork fix/1"])
+        self.assertEqual([a for _, a in self.git_calls() if not a.startswith(("log", "diff", "rev-parse", "status"))], ["push fork fix/1"])
         self.assertEqual(self.gh_calls(), ["pr comment https://github.com/o/r/pull/9 --body-file "
                                            + os.path.join(d, "followup.md")])
         self.assertFalse(os.path.exists(os.path.join(d, "followup.md")))
@@ -484,6 +515,70 @@ class ShipRecheck(OssTest):
         r = self.oss("ship", "a", ok=False, answer="n\n")
         self.assertIn("cancelled", r.stderr)
         self.assertFalse(any(c.startswith("api graphql") for c in self.gh_calls()))
+
+
+class ShipCloneState(OssTest):
+    """2026-12-20: a repo's test target checked out main and left the nilaway clone on a detached HEAD;
+    ship and `issue <id>` must notice before anything is pushed."""
+
+    def setUp(self):
+        super().setUp()
+        self.oss("add", self.package("a", issue=7))
+        self.clone = os.path.join(self.home, "work", "r")
+        self.rules([["api graphql", issue(), 0]])
+
+    def refused(self):
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(any(c.startswith(("repo fork", "pr create")) for c in self.gh_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+        return r.stderr
+
+    def test_a_detached_head_is_refused(self):
+        git("checkout", "-q", "--detach", "main", cwd=self.clone)
+        self.assertIn("work/r is on a detached HEAD, not the package branch fix/1: not publishing", self.refused())
+
+    def test_another_branch_is_refused(self):
+        git("checkout", "-q", "main", cwd=self.clone)
+        self.assertIn("work/r is on branch main, not the package branch fix/1", self.refused())
+
+    def test_uncommitted_changes_are_refused(self):
+        for name in ("lib.py", "new.py"):
+            with open(os.path.join(self.clone, name), "a") as f:
+                f.write("z = 3\n")
+        git("add", "new.py", cwd=self.clone)
+        self.assertIn("work/r has uncommitted changes: lib.py and 1 more", self.refused())
+
+    def test_a_missing_clone_is_refused(self):
+        shutil.rmtree(self.clone)
+        self.assertIn("the clone work/r is missing", self.refused())
+
+    def test_untracked_files_do_not_block(self):
+        with open(os.path.join(self.clone, "build.log"), "w") as f:
+            f.write("output\n")
+        r = self.oss("ship", "a", ok=False, answer="n\n")
+        self.assertIn("cancelled", r.stderr)
+
+    def test_a_followup_checks_the_clone_too(self):
+        d = os.path.join(self.home, "contributions", "a")
+        with open(os.path.join(d, "followup.md"), "w") as f:
+            f.write("Done.\n")
+        led = self.ledger()
+        led["entries"][0].update(status="followup-ready", pr_url="https://github.com/o/r/pull/9")
+        self.write_ledger(led["entries"])
+        git("checkout", "-q", "--detach", cwd=self.clone)
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("detached HEAD", r.stderr)
+        self.assertFalse(any(c.startswith("pr comment") for c in self.gh_calls()))
+
+    def test_issue_by_package_id_exits_1_when_the_clone_is_off_its_branch(self):
+        self.rules([["api graphql", issue_detail(), 0], ["pr list -R o/r", "[]", 0]])
+        self.assertTrue(self.oss("issue", "a").stdout.endswith("free\n"))
+        git("checkout", "-q", "main", cwd=self.clone)
+        r = self.oss("issue", "a", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("clone: work/r is on branch main, not the package branch fix/1", r.stdout)
+        self.assertTrue(r.stdout.endswith("free\n"), r.stdout)
 
 
 class Sync(OssTest):
@@ -1163,7 +1258,7 @@ class Show(OssTest):
         self.assertNotIn("comment.md", out)
 
     def test_show_without_a_clone_prints_only_the_package(self):
-        self.oss("add", self.package("a"))
+        self.oss("add", self.package("a", checkout=False))
         out = self.oss("show", "a").stdout
         self.assertIn("----- gauntlet.md -----", out)
         self.assertNotIn("file changed", out)

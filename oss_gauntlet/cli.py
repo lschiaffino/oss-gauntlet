@@ -14,7 +14,9 @@
                           checks, with the reason), then clean up forks
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
-  oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up)
+  oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
+                          Refuses when the clone is not on the package branch or has uncommitted
+                          changes
   oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
   oss skip <id> "reason"  drop a package and record why
@@ -28,7 +30,8 @@
                           and claims ("I'm working on this", /take) or offers ("happy to send
                           a PR", also in the issue itself) in the last 30 days. Given a package
                           id, checks the issue in contributions/<id>/meta.json (run it between
-                          gates). Exits 1 when the issue is taken
+                          gates). Exits 1 when the issue is taken, or when the package's clone is
+                          not on its branch or has uncommitted changes
   oss search [topic]... [--days N]
                           run the `good first issue` / `help wanted` searches of every topic in
                           interests.yaml (terms and seed repos), drop repos that fail the repo
@@ -407,6 +410,34 @@ def confirm(msg, yes):
         sys.exit("cancelled")
 
 
+def clone_problem(e):
+    """Why the clone of a PR package is not safe to publish from, or None. On 2026-12-20 a repo's own test
+    target checked out the base branch; stopping it left HEAD detached on main, the suite then tested main
+    instead of the fix and an amend landed on the wrong commit. So: the clone exists, HEAD is the package
+    branch and no tracked file has uncommitted changes (untracked build output is fine)."""
+    if e.get("type") != "pr" or not e.get("clone") or not e.get("branch"):
+        return None
+    clone = os.path.join(HOME, e["clone"])
+    if not os.path.isdir(clone):
+        return f"the clone {e['clone']} is missing"
+    r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=clone, text=True, capture_output=True)
+    if r.returncode != 0:
+        return f"{e['clone']} is not a git checkout"
+    head = r.stdout.strip()
+    if head != e["branch"]:
+        where = "a detached HEAD" if head == "HEAD" else f"branch {head}"
+        return f"{e['clone']} is on {where}, not the package branch {e['branch']}"
+    r = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=clone, text=True,
+                       capture_output=True)
+    changed = [line[3:] for line in r.stdout.splitlines() if line.strip()]
+    if r.returncode != 0:
+        return f"could not read the status of {e['clone']}"
+    if changed:
+        more = f" and {len(changed) - 1} more" if len(changed) > 1 else ""
+        return f"{e['clone']} has uncommitted changes: {changed[0]}{more}"
+    return None
+
+
 def cmd_ship(led, cid, yes):
     e = find(led, cid)
     d = os.path.join(HOME, e["dir"])
@@ -433,6 +464,9 @@ def cmd_ship(led, cid, yes):
             print(f"WARNING: {reason}; shipping without the issue recheck")
         elif reason:
             sys.exit(f"{reason}: not publishing (oss skip {cid} \"...\" to drop it)")
+    problem = clone_problem(e)
+    if problem:
+        sys.exit(f"{problem}: not publishing (check out {e['branch']} and commit or stash first)")
     if e.get("needs_cla"):
         print("NOTE: this repo asks for a CLA. Sign it on the PR.")
     cmd_show(led, cid)
@@ -1050,13 +1084,21 @@ def fetch_issue(owner, name, number):
         return None, (r.stderr or r.stdout).strip()
 
 
-def package_issue_ref(cid):
-    """owner/name#N of the issue a package in contributions/<cid>/ works on, or None."""
+def package_meta(cid):
+    """The meta.json of the package in contributions/<cid>/, or None when cid is not a package id."""
     path = os.path.join(HOME, "contributions", cid, "meta.json")
     if "/" in cid or not os.path.exists(path):
         return None
     with open(path) as f:
-        meta = json.load(f)
+        return json.load(f)
+
+
+def package_issue_ref(cid):
+    """owner/name#N of the issue a package in contributions/<cid>/ works on, or None."""
+    meta = package_meta(cid)
+    if meta is None:
+        return None
+    path = os.path.join(HOME, "contributions", cid, "meta.json")
     number = issue_number(meta)
     if not number or "/" not in meta.get("repo", ""):
         sys.exit(f"{path} has no repo and issue to check")
@@ -1064,7 +1106,9 @@ def package_issue_ref(cid):
 
 
 def cmd_issue(ref):
-    """Print whether the issue is free; exit 1 when someone else holds it, so a run can gate on it."""
+    """Print whether the issue is free; exit 1 when someone else holds it, so a run can gate on it.
+    Given a package id, also exit 1 when its clone is off the package branch or has uncommitted changes."""
+    meta = package_meta(ref)
     ref = package_issue_ref(ref) or ref
     owner, name, number = parse_issue_ref(ref)
     issue, err = fetch_issue(owner, name, number)
@@ -1083,8 +1127,11 @@ def cmd_issue(ref):
           f"{len(issue['comments']['nodes'])} comments, labels: {labels}")
     for line in lines:
         print("  " + line)
+    problem = clone_problem(meta) if meta else None
+    if problem:
+        print(f"clone: {problem}")
     print("free" if free else "taken: " + "; ".join(blockers))
-    if not free:
+    if not free or problem:
         sys.exit(1)
 
 
