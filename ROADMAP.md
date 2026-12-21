@@ -40,6 +40,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss merged --markdown`: the table of merged PRs, ready for a profile README or a post
 - [x] `oss status --json`
 - [x] `oss today`: commits and PRs the GitHub user made today, from `contributionsCollection`
+- [x] `oss brake`: the volume brake of RULES.md (closed-unmerged in 7 days, merge rate over 14 days, open PRs no person answered) and the target of the run. Until 2026-12-20 every run worked it out by hand from the ledger, and `sync` didn't record whether a person ever replied
 - [x] `oss today`: don't count private repos (2026-12-20: 4 commits in a private repo showed up as open source work)
 
 ## Setup

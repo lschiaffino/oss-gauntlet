@@ -111,6 +111,7 @@ oss repos <o/r>... [-]  stars, last push, license, language of many repos in one
 oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
 oss policy <o/r>        flag AI restrictions, co-author trailer bans, claim-first, CLA, DCO
 oss search [topic]...   label searches of the interests.yaml topics, filtered by the repo rules
+oss brake               the volume brake (closed-unmerged, merge rate, silent PRs) and today's target
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in

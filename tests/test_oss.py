@@ -1808,3 +1808,58 @@ class PackageTest(unittest.TestCase):
         self.assertNotIn("ln -s", r.stdout)  # no clone to link the skill from
         r = subprocess.run([oss, "status"], cwd=home, env=env, text=True, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class BrakeTest(OssTest):
+    def ago(self, **kw):
+        return (datetime.now(timezone.utc) - timedelta(**kw)).isoformat()
+
+    def pr(self, n, status, **kw):
+        return {"id": f"p{n}", "type": "pr", "repo": f"o/r{n}", "status": status, "pr_url": f"U{n}", **kw}
+
+    def test_off_with_good_numbers_and_the_target_counts_what_shipped_today(self):
+        self.write_ledger([
+            self.pr(1, "merged", shipped_at=self.ago(days=3), merged_at=self.ago(days=2)),
+            self.pr(2, "shipped", shipped_at=self.ago(seconds=5), human_replied=False),
+            self.pr(3, "merged", shipped_at=self.ago(seconds=4), merged_at=self.ago(seconds=2)),
+            self.pr(4, "closed", shipped_at=self.ago(days=30), closed_at=self.ago(days=20)),  # out of both windows
+            {"id": "s", "type": "pr", "repo": "o/s", "status": "skipped"},
+        ])
+        out = self.oss("brake").stdout
+        self.assertIn("brake: off", out)
+        self.assertIn("closed without merge in 7 days: none", out)
+        self.assertIn("merge rate over 14 days: 100% (2 of 2)", out)
+        self.assertIn("open PRs with no reply from a person: 1 of 1 (limit 8)", out)
+        self.assertIn("goal today: 10, shipped today: 2, this run: 3", out)
+
+    def test_a_recent_closed_pr_trips_it_and_lowers_the_goal(self):
+        shipped = [self.pr(n, "merged", shipped_at=self.ago(seconds=9), merged_at=self.ago(seconds=1))
+                   for n in range(4)]
+        self.write_ledger(shipped + [self.pr(9, "closed", shipped_at=self.ago(days=2), closed_at=self.ago(days=1))])
+        out = self.oss("brake").stdout
+        self.assertIn("brake: ON, goal lowered to 5 (1 PR closed without merge in 7 days)", out)
+        self.assertIn("U9", out)
+        self.assertIn("goal today: 5, shipped today: 4, this run: 1", out)
+
+    def test_low_merge_rate_and_silent_prs_trip_it(self):
+        entries = [self.pr(n, "closed", closed_at=self.ago(days=10)) for n in range(3)]
+        entries += [self.pr(10 + n, "shipped", human_replied=False) for n in range(9)]
+        entries += [self.pr(30, "shipped", human_replied=True), self.pr(31, "shipped")]
+        self.write_ledger(entries)
+        out = self.oss("brake").stdout
+        self.assertIn("merge rate 0% over 14 days", out)
+        self.assertIn("9 open PRs with no reply from a person", out)
+        self.assertNotIn("closed without merge in 7 days)", out)
+        self.assertIn("(1 open PRs not synced since replies were tracked: run `oss sync`)", out)
+
+    def test_sync_records_whether_a_person_replied(self):
+        self.write_ledger([self.pr(1, "shipped"), self.pr(2, "shipped")])
+        view = lambda comments: json.dumps({"state": "OPEN", "comments": comments, "reviews": [],
+                                            "statusCheckRollup": [], "reviewDecision": ""})
+        self.rules([["pr view U1", view([{"author": {"login": "codecov[bot]"}, "createdAt": "2026-01-01T00:00:00Z"},
+                                         {"author": {"login": "me"}, "createdAt": "2026-01-01T00:00:00Z"}]), 0],
+                    ["pr view U2", view([{"author": {"login": "maintainer"}, "createdAt": "2026-01-01T00:00:00Z"}]), 0],
+                    ["api repos/", "", 0]])
+        self.oss("sync")
+        a, b = self.ledger()["entries"]
+        self.assertEqual((a["human_replied"], b["human_replied"]), (False, True))

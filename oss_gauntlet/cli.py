@@ -39,6 +39,9 @@
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds
+  oss brake               the volume brake of RULES.md: closed-unmerged PRs in 7 days, merge rate
+                          over 14 days, open PRs no person answered; then today's goal (10, or 5
+                          with the brake on), PRs shipped today and the target of this run (max 3)
   oss stats               shipped, merged, closed, skipped, merge rate and median time to merge
                           (fills in missing merge dates from GitHub and saves them)
   oss merged [--markdown]  the merged PRs, newest first (--markdown: a table for a README or a post)
@@ -581,10 +584,11 @@ def cmd_sync(led):
             e.update(status="closed", closed_at=pr.get("closedAt"))
         else:
             since = max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
-            new = [c for c in pr["comments"] + pr["reviews"]
-                   if (c.get("author") or {}).get("login") != me()
-                   and not is_bot((c.get("author") or {}).get("login"))
-                   and (c.get("createdAt") or c.get("submittedAt") or "") > since]
+            people = [c for c in pr["comments"] + pr["reviews"]
+                      if (c.get("author") or {}).get("login") != me()
+                      and not is_bot((c.get("author") or {}).get("login"))]
+            e["human_replied"] = bool(people)
+            new = [c for c in people if (c.get("createdAt") or c.get("submittedAt") or "") > since]
             failing = failing_checks(pr.get("statusCheckRollup"))
             base = pr.get("baseRefName") or e.get("base")
             if failing and base:
@@ -1262,6 +1266,61 @@ def cmd_today(args):
     print(line + f", PRs opened: {len(prs)}")
 
 
+DAILY_GOAL = int(os.environ.get("OSS_DAILY_GOAL", "10"))
+BRAKE_GOAL = int(os.environ.get("OSS_BRAKE_GOAL", "5"))
+PER_RUN = int(os.environ.get("OSS_PER_RUN", "3"))
+MAX_SILENT = int(os.environ.get("OSS_MAX_SILENT", "8"))
+
+
+def brake_state(led, now_=None):
+    """The volume brake of RULES.md section 2, from the ledger. Run `oss sync` first.
+
+    Trips on a PR closed without merge in the last 7 days, a merge rate under 60% over the PRs
+    decided in the last 14 days, or more than OSS_MAX_SILENT open PRs no person answered.
+    Complaints from maintainers can't be read from the ledger: the run still checks those by hand."""
+    now_ = now_ or datetime.now(timezone.utc)
+    when = lambda e, k: parse_time(e[k]) if e.get(k) else None
+    prs = [e for e in led["entries"] if e.get("type") == "pr" and e.get("pr_url")]
+    closed = [e for e in prs if e.get("status") == "closed"
+              and when(e, "closed_at") and now_ - when(e, "closed_at") <= timedelta(days=7)]
+    decided = [e for e in prs if e.get("status") in ("merged", "closed")
+               and (when(e, "merged_at") or when(e, "closed_at"))
+               and now_ - (when(e, "merged_at") or when(e, "closed_at")) <= timedelta(days=14)]
+    merged = sum(1 for e in decided if e["status"] == "merged")
+    rate = merged / len(decided) if decided else None
+    open_ = [e for e in prs if e.get("status") in ("shipped", "followup-ready")]
+    silent = [e for e in open_ if e.get("human_replied") is False]
+    unsynced = [e for e in open_ if "human_replied" not in e]
+    reasons = []
+    if closed:
+        reasons.append(f"{len(closed)} PR closed without merge in 7 days")
+    if rate is not None and rate < 0.6:
+        reasons.append(f"merge rate {rate:.0%} over 14 days")
+    if len(silent) > MAX_SILENT:
+        reasons.append(f"{len(silent)} open PRs with no reply from a person")
+    today = now_.astimezone().date()
+    shipped_today = [e for e in prs if when(e, "shipped_at") and when(e, "shipped_at").astimezone().date() == today]
+    goal = BRAKE_GOAL if reasons else DAILY_GOAL
+    return {"tripped": bool(reasons), "reasons": reasons, "closed": closed, "decided": len(decided),
+            "merged": merged, "rate": rate, "open": len(open_), "silent": silent, "unsynced": unsynced,
+            "goal": goal, "shipped_today": shipped_today,
+            "this_run": max(0, min(PER_RUN, goal - len(shipped_today)))}
+
+
+def cmd_brake(led):
+    b = brake_state(led)
+    print("brake: " + ("ON, goal lowered to %d (%s)" % (b["goal"], "; ".join(b["reasons"])) if b["tripped"]
+                       else "off"))
+    print("  closed without merge in 7 days: " + (", ".join(e["pr_url"] for e in b["closed"]) or "none"))
+    print("  merge rate over 14 days: " + (f"{b['rate']:.0%} ({b['merged']} of {b['decided']})"
+                                           if b["rate"] is not None else "no PR decided"))
+    print(f"  open PRs with no reply from a person: {len(b['silent'])} of {b['open']} (limit {MAX_SILENT})")
+    if b["unsynced"]:
+        print(f"  ({len(b['unsynced'])} open PRs not synced since replies were tracked: run `oss sync`)")
+    print("  complaints about spam, AI or quality: not in the ledger, read the PR threads")
+    print(f"goal today: {b['goal']}, shipped today: {len(b['shipped_today'])}, this run: {b['this_run']}")
+
+
 def parse_time(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
@@ -1524,6 +1583,8 @@ def main(argv):
         cmd_search(led, a[1:])
     elif c == "policy" and len(a) > 1:
         cmd_policy(a[1])
+    elif c == "brake":
+        cmd_brake(led)
     elif c == "stats":
         cmd_stats(led)
     elif c == "merged":
