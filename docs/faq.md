@@ -37,7 +37,9 @@ taken, and `oss ship` refuses to publish it.
 The package is built and gauntleted as usual, but `meta.json` gets `"needs_cla": true` and
 the run leaves it `ready` instead of shipping. A CLA is a legal agreement in the owner's name,
 so the owner signs it, not the run. Once signed, `oss ship <id>` publishes it and prints a
-reminder to sign on the PR. A DCO is different: it only needs `git commit -s`, which the run
+reminder to sign on the PR. Add the repo (or `owner/*`, when one CLA covers the org) to
+`cla_signed` in interests.yaml: from then on `oss policy` says the CLA is already signed and
+`oss add` clears `needs_cla`, so the next package there ships without waiting. A DCO is different: it only needs `git commit -s`, which the run
 adds when CONTRIBUTING asks for it.
 
 ## The repo has no tests

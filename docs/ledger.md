@@ -26,7 +26,7 @@ From `meta.json`, copied by `oss add`:
 | `issue`, `issue_url` | the issue the package answers |
 | `branch`, `base`, `clone` | for `pr`: the branch in the clone, the upstream branch it targets, and the clone path relative to the home |
 | `title` | the PR title |
-| `needs_cla` | the repo asks for a CLA; `ship` reminds you to sign it |
+| `needs_cla` | the repo asks for a CLA; `ship` reminds you to sign it. `add` clears it when the repo is in `cla_signed` (interests.yaml) and records the matching entry in `cla_signed` |
 | `draft` | optional; `true` opens the PR as a draft, for repos whose CONTRIBUTING asks for one (`oss ready <id>` takes it out of draft once CI is green) |
 | `score` | the candidate score from the run |
 

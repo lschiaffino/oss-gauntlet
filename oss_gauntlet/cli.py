@@ -189,6 +189,45 @@ def blocklist():
     return out
 
 
+def cla_signed():
+    """The CLAs the owner already signed: the `cla_signed:` list of interests.yaml (or interests.json), as
+    `owner/name` or `owner/*` strings (one CLA often covers a whole org, like Uber's or Google's)."""
+    jpath = os.path.join(HOME, "interests.json")
+    if os.path.exists(jpath):
+        with open(jpath) as f:
+            return [str(x) for x in json.load(f).get("cla_signed") or []]
+    ypath = os.path.join(HOME, "interests.yaml")
+    if not os.path.exists(ypath):
+        return []
+    out, inside = [], False
+    unquote = lambda v: v[1:-1] if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'" else v
+    with open(ypath) as f:
+        for raw in f:
+            line = raw.split(" #", 1)[0].rstrip()
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line[0].isspace():
+                key, _, val = line.partition(":")
+                inside = key == "cla_signed"
+                val = val.strip()
+                if inside and val.startswith("[") and val.endswith("]"):  # cla_signed: [a/b, c/*]
+                    out += [unquote(v.strip()) for v in val[1:-1].split(",") if v.strip()]
+                continue
+            if inside and line.strip().startswith("- "):
+                out.append(unquote(line.strip()[2:].strip()))
+    return out
+
+
+def cla_signed_for(repo):
+    """The cla_signed entry that covers repo (exact, or owner/*), or None."""
+    covered = {entry.lower(): entry for entry in cla_signed()}
+    repo = repo.lower()
+    for key in (repo, repo.split("/", 1)[0] + "/*"):
+        if key in covered:
+            return covered[key]
+    return None
+
+
 def blocked_reason(repo, blocked):
     """The blocklist reason that covers repo, or None.
 
@@ -356,9 +395,14 @@ def cmd_add(led, path):
     if any(e["id"] == m["id"] for e in led["entries"]):
         sys.exit(f"{m['id']} is already in the ledger")
     m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))
+    signed = m.get("needs_cla") and cla_signed_for(m["repo"])
+    if signed:
+        m.update(needs_cla=False, cla_signed=signed)
     led["entries"].append(m)
     save(led)
     print(f"registered {m['id']} (ready)")
+    if signed:
+        print(f"the CLA is already signed ({signed} in cla_signed): needs_cla cleared, the package can ship")
 
 
 def cmd_show(led, cid):
@@ -468,7 +512,9 @@ def cmd_ship(led, cid, yes):
     if problem:
         sys.exit(f"{problem}: not publishing (check out {e['branch']} and commit or stash first)")
     if e.get("needs_cla"):
-        print("NOTE: this repo asks for a CLA. Sign it on the PR.")
+        signed = cla_signed_for(e["repo"])
+        print(f"NOTE: the CLA is already signed ({signed} in cla_signed)." if signed
+              else "NOTE: this repo asks for a CLA. Sign it on the PR.")
     cmd_show(led, cid)
 
     if e["status"] == "followup-ready":
@@ -1254,6 +1300,10 @@ def cmd_policy(ref):
     for rule, source, no, line in findings:
         print(f"  {rule:20} {source}:{no}  {line[:160]}")
     rules = sorted({f[0] for f in findings})
+    if "cla" in rules:
+        signed = cla_signed_for(f"{owner}/{name}")
+        print(f"CLA: already signed ({signed} in cla_signed), no need to mark the package needs_cla" if signed
+              else "CLA: not in cla_signed, mark the package needs_cla and leave it ready for the owner")
     if "no-autonomous-ai" in rules:
         print("AI restriction found: no autonomous / unsupervised AI contributions, which is what a scheduled run is "
               "(blocklist the repo if the line holds)")

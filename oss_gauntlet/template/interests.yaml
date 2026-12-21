@@ -17,3 +17,7 @@ our_projects: []
 
 # Repos never to touch, with the reason. The run adds repos that ban AI contributions.
 blocklist: []
+
+# CLAs you already signed, as owner/name or owner/* (one CLA often covers a whole org). A package
+# in one of these repos can ship without waiting on you: `oss add` clears its needs_cla.
+cla_signed: []

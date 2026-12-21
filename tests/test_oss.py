@@ -581,6 +581,69 @@ class ShipCloneState(OssTest):
         self.assertTrue(r.stdout.endswith("free\n"), r.stdout)
 
 
+class ClaSigned(OssTest):
+    """2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA. Once the owner signed a CLA,
+    interests.yaml lists it and packages there stop waiting."""
+
+    def interests(self, text, name="interests.yaml"):
+        with open(os.path.join(self.home, name), "w") as f:
+            f.write(textwrap.dedent(text))
+
+    def test_add_clears_needs_cla_when_the_repo_or_its_owner_signed(self):
+        self.interests("""\
+            blocklist:
+              - repo: x/y
+                reason: no
+            cla_signed:
+              - other/one
+              - "O/*"   # Uber's CLA covers every repo of the org
+            languages_preferred: [Go]
+            """)
+        out = self.oss("add", self.package("a", needs_cla=True)).stdout
+        self.assertIn("the CLA is already signed (O/* in cla_signed): needs_cla cleared", out)
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["needs_cla"], e["cla_signed"]), (False, "O/*"))
+
+    def test_add_keeps_needs_cla_when_the_repo_is_not_listed(self):
+        self.interests("cla_signed: [o/other, p/*]\n")
+        out = self.oss("add", self.package("a", needs_cla=True)).stdout
+        self.assertNotIn("already signed", out)
+        e = self.ledger()["entries"][0]
+        self.assertTrue(e["needs_cla"])
+        self.assertNotIn("cla_signed", e)
+
+    def test_inline_list_and_interests_json(self):
+        self.interests("cla_signed: [\"o/r\"]\n")
+        self.oss("add", self.package("a", needs_cla=True))
+        self.interests('{"cla_signed": ["o/*"]}', name="interests.json")
+        self.oss("add", self.package("b", repo="o/s", needs_cla=True))
+        self.assertEqual([e["needs_cla"] for e in self.ledger()["entries"]], [False, False])
+
+    def test_a_package_without_needs_cla_is_untouched(self):
+        self.interests("cla_signed:\n  - o/r\n")
+        out = self.oss("add", self.package("a")).stdout
+        self.assertNotIn("CLA", out)
+        self.assertNotIn("cla_signed", self.ledger()["entries"][0])
+
+    def test_ship_notes_a_cla_signed_after_the_package_was_added(self):
+        self.oss("add", self.package("a", issue=7, needs_cla=True))
+        self.rules([["api graphql", issue(), 0]])
+        self.assertIn("this repo asks for a CLA. Sign it on the PR", self.oss("ship", "a", ok=False, answer="n\n").stdout)
+        self.interests("cla_signed:\n  - o/r\n")
+        self.assertIn("NOTE: the CLA is already signed (o/r in cla_signed)", self.oss("ship", "a", ok=False, answer="n\n").stdout)
+
+    def test_the_blocklist_still_reads_with_cla_signed_next_to_it(self):
+        self.interests("""\
+            cla_signed:
+              - o/r
+            blocklist:
+              - repo: o/r
+                reason: no agents
+            """)
+        self.oss("add", self.package("a"))
+        self.assertIn("o/r is in the blocklist: no agents", self.oss("ship", "a", "--yes", ok=False).stderr)
+
+
 class Sync(OssTest):
     def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None, base=None):
         return json.dumps({"baseRefName": base, "state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
@@ -1678,6 +1741,14 @@ class Policy(OssTest):
         for rule in ("claim-first", "cla", "dco"):
             self.assertIn(rule, out)
         self.assertIn("no AI restriction found; also: cla, claim-first, dco", out)
+
+    def test_says_whether_the_cla_is_already_signed(self):
+        files = {"CONTRIBUTING.md": "You must sign our CLA.\n"}
+        self.assertIn("CLA: not in cla_signed, mark the package needs_cla", self.run_policy(files).stdout)
+        with open(os.path.join(self.home, "interests.yaml"), "w") as f:
+            f.write("cla_signed:\n  - O/*   # one CLA for the whole org\n")
+        self.assertIn("CLA: already signed (O/* in cla_signed)", self.run_policy(files).stdout)
+        self.assertNotIn("CLA:", self.run_policy({"README.md": "Hi.\n"}).stdout)
 
     def test_plain_mentions_of_ai_are_not_bans(self):
         out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
