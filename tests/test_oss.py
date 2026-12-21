@@ -386,7 +386,8 @@ class ShipEndToEnd(FakeGitTest):
         self.assertEqual(gh[0], "repo fork o/r --clone=false")
         self.assertTrue(gh[1].startswith("api repos/o/r/forks --paginate --jq"), gh[1])
         self.assertIn('select(.owner.login=="me")', gh[1])
-        self.assertEqual(gh[2], "pr create -R o/r --head me:fix/1 --base main --title Fix --body-file "
+        self.assertEqual(gh[2], "api repos/me/r/branches --paginate --jq .[].name")
+        self.assertEqual(gh[3], "pr create -R o/r --head me:fix/1 --base main --title Fix --body-file "
                                 + os.path.join(d, "pr.md"))
         git = [a for cwd, a in self.git_calls() if not a.startswith(("log", "diff", "rev-parse", "status"))]
         self.assertEqual(git, ["remote", "remote add fork https://github.com/me/r.git", "push -u fork fix/1"])
@@ -428,6 +429,17 @@ class ShipEndToEnd(FakeGitTest):
         r = self.oss("ship", "a", "--yes", ok=False)
         self.assertIn("failed: git push -u fork fix/1", r.stderr)
         self.assertFalse(any(c.startswith("pr create") for c in self.gh_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
+
+    def test_ship_refuses_a_branch_that_clashes_with_a_fork_branch(self):
+        self.add_pr_package()
+        self.rules([["repo fork o/r --clone=false", "", 0],
+                    ["api repos/o/r/forks", "me/r\n", 0],
+                    ["api repos/me/r/branches", "main\nfix\n", 0]])
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("has a branch 'fix'", r.stderr)
+        self.assertIn("'fix-1'", r.stderr)
+        self.assertFalse(any(a.startswith("push") for _, a in self.git_calls()))
         self.assertEqual(self.ledger()["entries"][0]["status"], "ready")
 
     def test_ship_stops_when_the_fork_never_shows_up(self):

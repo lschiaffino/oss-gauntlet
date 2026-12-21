@@ -21,6 +21,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss reproduce <id> <path>... -- <test command>`: stash only the fix files, run the test (must fail), restore them in a `finally`, run it again (must pass) and append both results to `gauntlet.md` (2026-12-21: a hand-written `git stash; test; git stash pop` chain was interrupted and left the fix stashed, and an earlier `git stash` of everything stashed the new test too, so the "fails without the fix" run proved nothing)
 - [ ] `oss suite <id> -- <command>`: run the suite in the background and recheck the issue every few minutes, stopping early when someone else opens a PR (2026-12-21: Aletheore/Aletheore#1982 was free before a 13-minute serial suite and had PR #2002 when it ended; a green package was thrown away)
 - [ ] `oss baseline <id> <test>... -- <command>`: run tests that failed on the package branch against the base in a temporary `git worktree` (never a stash in the clone) and say which failures exist there too (2026-12-21: 13 Aletheore tests failed under `pytest -n auto` on both master and the branch, and passed serially; checking that by hand meant a stash while the suite was still running)
+- [x] `oss ship`: refuse a branch that clashes with a fork branch (`fix` blocks `fix/259-...`, since forks inherit upstream branches) before pushing, and suggest a name (2026-12-21: yorickshan/html2canvas-pro rejected the push with "directory file conflict" and `ship` only said the push failed)
 
 ## Finding work
 

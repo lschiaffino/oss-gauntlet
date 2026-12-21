@@ -122,6 +122,16 @@ def sh(cmd, cwd=None, check=True, capture=True):
     return r.stdout.strip() if capture else ""
 
 
+def branch_clash(branch, names):
+    """An existing branch that blocks pushing `branch`: git refs are files, so 'fix' and 'fix/1'
+    can't both exist. Forks inherit every upstream branch, so a repo with a 'fix' branch rejects
+    'fix/<issue>-...' (2026-12-21: yorickshan/html2canvas-pro)."""
+    for name in names:
+        if name != branch and (branch.startswith(name + "/") or name.startswith(branch + "/")):
+            return name
+    return None
+
+
 def me(check=True):
     """The GitHub login that ships. With check=False, None when gh can't tell."""
     global _me
@@ -538,6 +548,12 @@ def cmd_ship(led, cid, yes):
     else:
         confirm(f"Fork, push '{e['branch']}' and open a PR on {e['repo']}?", yes)
         fork = ensure_fork(e, clone)
+        names = sh(["gh", "api", f"repos/{fork}/branches", "--paginate", "--jq", ".[].name"], check=False).split()
+        clash = branch_clash(e["branch"], names)
+        if clash:
+            sys.exit(f"the fork {fork} has a branch '{clash}', so git can't create '{e['branch']}' next to it "
+                     f"(directory file conflict): rename the branch in the clone and in meta.json and the ledger, "
+                     f"for example to '{e['branch'].replace('/', '-')}'")
         sh(["git", "push", "-u", "fork", e["branch"]], cwd=clone, capture=False)
         # Some repos (F3-Nation/f3-nation) ask outside PRs to open as drafts until the bots ran.
         draft = ["--draft"] if e.get("draft") else []
