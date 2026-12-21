@@ -509,6 +509,19 @@ def clone_problem(e):
     return None
 
 
+def fork_commits_missing(clone, branch):
+    """Commits on the fork's copy of the PR branch that the clone doesn't have, as 'sha author: subject'.
+    A maintainer can push to an outside PR's branch; pushing a follow-up on top fails as a non-fast-forward
+    (2026-12-21: msoedov merged main into agentic_security#553 himself while we did the same locally).
+    Empty when the fetch fails: the push then reports the real problem."""
+    r = subprocess.run(["git", "fetch", "-q", "fork", branch], cwd=clone, text=True, capture_output=True)
+    if r.returncode != 0:
+        return []
+    r = subprocess.run(["git", "log", "--format=%h %an: %s", "HEAD..FETCH_HEAD"], cwd=clone, text=True,
+                       capture_output=True)
+    return [line for line in r.stdout.splitlines() if line.strip()] if r.returncode == 0 else []
+
+
 def cmd_ship(led, cid, yes):
     e = find(led, cid)
     d = os.path.join(HOME, e["dir"])
@@ -546,6 +559,13 @@ def cmd_ship(led, cid, yes):
 
     if e["status"] == "followup-ready":
         confirm(f"Push the changes and reply on {e['pr_url']}?", yes)
+        theirs = fork_commits_missing(clone, e["branch"])
+        if theirs:
+            sys.exit(f"the PR branch on the fork has {len(theirs)} commit(s) the clone doesn't: "
+                     + "; ".join(theirs[:3])
+                     + f". Someone (often the maintainer, with 'allow edits') pushed to it. Fetch fork "
+                     f"{e['branch']}, read what changed (it may already do what the follow-up does), build "
+                     f"on top of it and rerun the gauntlet; nothing was pushed or posted")
         sh(["git", "push", "fork", e["branch"]], cwd=clone, capture=False)
         sh(["gh", "pr", "comment", e["pr_url"], "--body-file", os.path.join(d, "followup.md")])
         os.rename(os.path.join(d, "followup.md"), os.path.join(d, f"followup-{int(time.time())}.md"))

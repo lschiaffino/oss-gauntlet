@@ -341,6 +341,8 @@ FAKE_GIT = textwrap.dedent("""\
         print(os.environ.get("FAKE_GIT_HEAD", "fix/1"))
     if args.startswith("status --porcelain"):
         sys.stdout.write(os.environ.get("FAKE_GIT_STATUS", ""))
+    if args.startswith("log --format=%h %an: %s HEAD..FETCH_HEAD"):
+        sys.stdout.write(os.environ.get("FAKE_GIT_FORK_AHEAD", ""))
     if args.startswith("push") and os.environ.get("FAKE_GIT_PUSH_FAILS"):
         sys.stderr.write("rejected\\n")
         sys.exit(1)
@@ -467,7 +469,8 @@ class ShipFollowup(FakeGitTest):
     def test_followup_pushes_comments_and_archives_the_reply(self):
         d = self.add_followup()
         self.oss("ship", "a", "--yes")
-        self.assertEqual([a for _, a in self.git_calls() if not a.startswith(("log", "diff", "rev-parse", "status"))], ["push fork fix/1"])
+        self.assertEqual([a for _, a in self.git_calls() if not a.startswith(("log", "diff", "rev-parse", "status"))],
+                         ["fetch -q fork fix/1", "push fork fix/1"])
         self.assertEqual(self.gh_calls(), ["pr comment https://github.com/o/r/pull/9 --body-file "
                                            + os.path.join(d, "followup.md")])
         self.assertFalse(os.path.exists(os.path.join(d, "followup.md")))
@@ -479,6 +482,17 @@ class ShipFollowup(FakeGitTest):
         self.assertEqual(e["status"], "shipped")
         self.assertEqual(e["shipped_at"], "2026-12-01T10:00:00Z")
         self.assertGreater(e["last_push"], "2026-12-01T10:00:00Z")
+
+    def test_followup_stops_when_someone_pushed_to_the_pr_branch(self):
+        d = self.add_followup()
+        self.env["FAKE_GIT_FORK_AHEAD"] = "cab56cf Maintainer: Merge main and resolve conflicts\n"
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("has 1 commit(s) the clone doesn't: cab56cf Maintainer: Merge main", r.stderr)
+        self.assertIn("nothing was pushed or posted", r.stderr)
+        self.assertFalse(any(a.startswith("push") for _, a in self.git_calls()))
+        self.assertEqual(self.gh_calls(), [])
+        self.assertTrue(os.path.exists(os.path.join(d, "followup.md")))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
 
     def test_a_failed_followup_push_posts_nothing(self):
         d = self.add_followup()
