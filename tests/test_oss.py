@@ -1179,6 +1179,21 @@ class Search(OssTest):
         r = self.oss("search", "--fresh", "games", ok=False)
         self.assertIn("--fresh searches every repo", r.stderr)
 
+    def test_a_burst_of_near_identical_issues_prints_as_one_line(self):
+        langs = ["German (de)", "Czech (cs)", "Dutch (nl)", "Polish (pl)", "Thai (th)"]
+        burst = [found("big/fw", 100 + n, f"Missing translations for {l}") for n, l in enumerate(langs)]
+        three = [found("small/lib", n, f"Missing docs for {x} option") for n, x in ((1, "a"), (2, "b"), (3, "c"))]
+        self.rules([["search issues", json.dumps(burst + three + [found("big/fw", 50, "Crash on start in dev mode")]), 0],
+                    ["api graphql", repo_answer(repo("big/fw", stars=9000), repo("small/lib", stars=300)), 0]])
+        r = self.oss("search", "games")
+        lines = [l for l in r.stdout.splitlines() if "#" in l and "  " in l and "collapsed" not in l]
+        self.assertEqual([l.split()[1] for l in lines],
+                         ["big/fw#104", "big/fw#50", "small/lib#3", "small/lib#2", "small/lib#1"])
+        self.assertIn("Missing translations for Thai (th)  [+4 like it: #103, #102, #101, #100]", lines[0])
+        self.assertNotIn("like it", "".join(lines[1:]))  # 3 alike is below the burst size
+        self.assertIn("9 issues in 2 repos", r.stdout)
+        self.assertIn("collapsed 4 near-identical issues", r.stdout)
+
 
 class Blocklist(OssTest):
     def write(self, name, text):

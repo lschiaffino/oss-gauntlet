@@ -41,7 +41,8 @@
                           run the `good first issue` / `help wanted` searches of every topic in
                           interests.yaml (terms and seed repos), drop repos that fail the repo
                           rules, the blocklist, the 1-open-PR rule or the cooldown, and print
-                          the deduplicated issues updated in the last N days (default 14)
+                          the deduplicated issues updated in the last N days (default 14). A burst of 4+
+                          issues of one repo whose titles start alike prints as one line
   oss search --fresh [--days N]
                           ring 2: the same labels in any repo, issues created in the last N days
                           (default 3), one search per language we can run, same filters
@@ -964,6 +965,30 @@ def fresh_issues(since):
     return found
 
 
+BURST = 4  # this many issues of one repo whose titles start alike print as one line
+
+
+def title_shape(title):
+    """The first three words of a title, lowercased: "Missing translations for German (de)" and
+    "Missing translations for Czech (cs)" share it. None when the title is too short to compare."""
+    words = re.findall(r"[\w'-]+", title.lower())
+    return " ".join(words[:3]) if len(words) >= 4 else None
+
+
+def collapse_bursts(rows):
+    """[(row, [rows like it])]: a burst of BURST+ issues from one repo with the same title shape (2026-12-21:
+    29 symfony/symfony "Missing translations for <lang>" filled the --fresh list) prints once, at the place
+    of its first issue, with the numbers of the rest. Other rows pass through with an empty list."""
+    groups = {}
+    for i in rows:
+        shape = title_shape(i["title"].removeprefix("[claim first] "))
+        if shape:
+            groups.setdefault((i["repo"].lower(), shape), []).append(i)
+    bursts = {id(g[0]): g[1:] for g in groups.values() if len(g) >= BURST}
+    hidden = {id(x) for rest in bursts.values() for x in rest}
+    return [(i, bursts.get(id(i), [])) for i in rows if id(i) not in hidden]
+
+
 def cmd_search(led, args):
     usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh [--days N] [--check]"
     fresh, check = "--fresh" in args, "--check" in args
@@ -1026,12 +1051,20 @@ def cmd_search(led, args):
             elif any(l.startswith("note    claim first") for l in lines):
                 i["title"] = "[claim first] " + i["title"]
         rows = [i for i in rows if i["url"] not in taken]
-    for i in rows:
+    shown, collapsed = collapse_bursts(rows), 0
+    for i, like in shown:
+        more = ""
+        if like:
+            collapsed += len(like)
+            nums = ", ".join(f"#{x['number']}" for x in like[:5]) + (", ..." if len(like) > 5 else "")
+            more = f"  [+{len(like)} like it: {nums}]"
         print(f"{stars.get(i['repo'], 0):>6}  {i['repo']}#{i['number']}  {i['updatedAt'][:10]}  "
-              f"{i['comments']}c  {i['title'][:80]}")
+              f"{i['comments']}c  {i['title'][:80]}{more}")
     kept = len({i["repo"] for i in rows})
     print(f"\n{len(rows)} issues in {kept} repos ({len(found)} found in {len(repos)} repos, "
           f"{len(dropped)} repos dropped, {scope})")
+    if collapsed:
+        print(f"  collapsed {collapsed} near-identical issues into the line of the first one of their repo")
     if GH_FAILURES:
         print(f"  incomplete: {len(GH_FAILURES)} search{'es' if len(GH_FAILURES) != 1 else ''} failed twice "
               f"(see the warnings on stderr), run it again for the full list")
