@@ -23,7 +23,7 @@ When the policy lives in the org's `.github` repo it covers every repo of that o
 must not edit dist/" is talking to the agent, not banning it. When in doubt, the rules say no.
 
 If a repo closes one of our PRs without merging, it goes on the blocklist for 6 months
-(`template/RULES.md`), with no argument.
+(`oss_gauntlet/template/RULES.md`), with no argument.
 
 ## The repo asks to claim the issue first
 

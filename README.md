@@ -41,7 +41,7 @@ refuses to publish a package without it.
 
 ## Guard rails
 
-The limits live in [`template/RULES.md`](template/RULES.md) and in `bin/oss` itself:
+The limits live in [`oss_gauntlet/template/RULES.md`](oss_gauntlet/template/RULES.md) and in `bin/oss` itself:
 
 - at most 3 PRs waiting for review, and 1 per repo
 - a 21-day cooldown per repo
@@ -62,7 +62,17 @@ git clone https://github.com/lschiaffino/oss-gauntlet ~/oss-gauntlet
 ln -s ~/oss-gauntlet/skill/oss-gauntlet ~/.claude/skills/oss-gauntlet
 ```
 
-`oss init` copies `RULES.md` and `interests.yaml` from `template/`, writes an empty ledger,
+Or install the CLI with pipx and keep only the skill from the clone:
+
+```sh
+pipx install git+https://github.com/lschiaffino/oss-gauntlet
+oss init ~/gauntlet
+```
+
+`oss` finds its home in `OSS_HOME`, else the current directory when it has a `ledger.json`,
+else the folder above the `bin/oss` it was called through.
+
+`oss init` copies `RULES.md` and `interests.yaml` from `oss_gauntlet/template/`, writes an empty ledger,
 creates `contributions/`, `work/` and `reports/`, and links `bin/oss` to the CLI. It never
 overwrites a file that is already there, so it is safe to run again.
 

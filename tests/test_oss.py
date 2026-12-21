@@ -1,6 +1,7 @@
 """Tests for bin/oss. gh is replaced by a fake on PATH that answers from a rule table."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1481,7 +1482,7 @@ class Issue(OssTest):
 def policy_answer(repo_files, org_files=None, files=None, workflows=None):
     """GraphQL answer for `oss policy`: {path: text} per repo, aliased the way bin/oss asks."""
     import importlib.machinery, importlib.util
-    loader = importlib.machinery.SourceFileLoader("oss_cli", OSS)
+    loader = importlib.machinery.SourceFileLoader("oss_cli", os.path.join(ROOT, "oss_gauntlet", "cli.py"))
     spec = importlib.util.spec_from_loader("oss_cli", loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
@@ -1632,7 +1633,7 @@ class InitTest(OssTest):
         self.assertEqual(os.path.realpath(link), os.path.realpath(OSS))
         with open(os.path.join(target, "ledger.json")) as f:
             self.assertEqual(json.load(f), {"entries": []})
-        with open(os.path.join(ROOT, "template", "RULES.md")) as a, open(os.path.join(target, "RULES.md")) as b:
+        with open(os.path.join(ROOT, "oss_gauntlet", "template", "RULES.md")) as a, open(os.path.join(target, "RULES.md")) as b:
             self.assertEqual(a.read(), b.read())
         env = dict(self.env)
         del env["OSS_HOME"]
@@ -1755,3 +1756,55 @@ class DoctorTest(OssTest):
         with open(os.path.join(self.home, "ledger.json"), "w") as f:
             f.write("{not json")
         self.assertIn("fail  ledger: ledger.json is not valid JSON", self.doctor(ok=False))
+
+
+class PackageTest(unittest.TestCase):
+    """bin/oss in a clone and the `oss` command of a pipx install run the same oss_gauntlet.cli."""
+
+    def test_entry_point_and_package_data_match_the_code(self):
+        import tomllib
+        with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
+            project = tomllib.load(f)
+        self.assertEqual(project["project"]["scripts"], {"oss": "oss_gauntlet.cli:run"})
+        self.assertEqual(project["tool"]["setuptools"]["package-data"], {"oss_gauntlet": ["template/*"]})
+        for name in ("RULES.md", "interests.yaml"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "oss_gauntlet", "template", name)))
+
+    def test_python_dash_m_runs_the_cli(self):
+        r = subprocess.run([sys.executable, "-m", "oss_gauntlet", "--help"], cwd=ROOT, text=True,
+                           capture_output=True)
+        self.assertIn("oss init [dir]", r.stderr)
+
+    def test_installed_wheel_gives_an_oss_command_that_can_init_a_home(self):
+        try:
+            import setuptools  # noqa: F401
+        except ImportError:
+            self.skipTest("setuptools not installed (the wheel is built offline, without build isolation)")
+        tmp = tempfile.mkdtemp()
+        for junk in ("build", "oss_gauntlet.egg-info"):  # setuptools leaves these in the source tree
+            if not os.path.exists(os.path.join(ROOT, junk)):
+                self.addCleanup(shutil.rmtree, os.path.join(ROOT, junk), ignore_errors=True)
+        dist, venv, home = (os.path.join(tmp, d) for d in ("dist", "venv", "home"))
+        subprocess.run([sys.executable, "-m", "pip", "wheel", ROOT, "--no-deps", "--no-build-isolation",
+                        "-q", "-w", dist], check=True, capture_output=True)
+        wheel = os.path.join(dist, os.listdir(dist)[0])
+        import zipfile
+        names = zipfile.ZipFile(wheel).namelist()
+        for want in ("oss_gauntlet/cli.py", "oss_gauntlet/template/RULES.md", "oss_gauntlet/template/interests.yaml"):
+            self.assertIn(want, names)
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", venv], check=True)
+        py = os.path.join(venv, "bin", "python")
+        subprocess.run([sys.executable, "-m", "pip", "--python", py, "install", "--no-deps", "--no-index", "-q",
+                        wheel], check=True, capture_output=True)
+        oss = os.path.join(venv, "bin", "oss")
+        env = {k: v for k, v in os.environ.items() if k != "OSS_HOME"}
+        env["PATH"] = os.path.join(venv, "bin") + os.pathsep + env["PATH"]
+        r = subprocess.run([oss, "init", home], cwd=tmp, env=env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(ROOT, "oss_gauntlet", "template", "RULES.md")) as a, \
+                open(os.path.join(home, "RULES.md")) as b:
+            self.assertEqual(a.read(), b.read())
+        self.assertEqual(os.path.realpath(os.path.join(home, "bin", "oss")), os.path.realpath(oss))
+        self.assertNotIn("ln -s", r.stdout)  # no clone to link the skill from
+        r = subprocess.run([oss, "status"], cwd=home, env=env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
