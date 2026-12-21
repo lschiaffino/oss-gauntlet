@@ -19,6 +19,8 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss doctor` / `oss add` read `needs_cla` against a list of CLAs Lauta signed (`cla_signed` in interests.yaml), so a repo whose CLA is already signed ships without waiting (2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA)
 - [x] `"draft": true` in `meta.json` makes `oss ship` open the PR as a draft (2026-12-19: F3-Nation/f3-nation asks outside PRs to start as drafts)
 - [x] `oss reproduce <id> <path>... -- <test command>`: stash only the fix files, run the test (must fail), restore them in a `finally`, run it again (must pass) and append both results to `gauntlet.md` (2026-12-21: a hand-written `git stash; test; git stash pop` chain was interrupted and left the fix stashed, and an earlier `git stash` of everything stashed the new test too, so the "fails without the fix" run proved nothing)
+- [ ] `oss suite <id> -- <command>`: run the suite in the background and recheck the issue every few minutes, stopping early when someone else opens a PR (2026-12-21: Aletheore/Aletheore#1982 was free before a 13-minute serial suite and had PR #2002 when it ended; a green package was thrown away)
+- [ ] `oss baseline <id> <test>... -- <command>`: run tests that failed on the package branch against the base in a temporary `git worktree` (never a stash in the clone) and say which failures exist there too (2026-12-21: 13 Aletheore tests failed under `pytest -n auto` on both master and the branch, and passed serially; checking that by hand meant a stash while the suite was still running)
 
 ## Finding work
 
@@ -40,6 +42,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss issue`: note "New to the project? Comment here and it's yours" as claim-first for newcomers, and say whether we already have merged PRs in the repo (2026-12-21, MustacheCase/zanadir#931)
 - [x] `oss issue` / `search --check`: an issue a maintainer holds for someone ("@bob this one is yours first", "offered to him first", "reserved for @amy") is taken (2026-12-21, ChurchCRM/CRM#13939 read as free)
 - [x] `oss search`: retry a search once when GitHub can't be reached (2026-12-21: one `--fresh` language search died on `dial tcp ... operation timed out` and its issues were silently missing from the list)
+- [ ] `oss search --check`: flag repos where fresh issues get PRs within the hour (several open PRs from different people created in the last hours), so a run prefers issues it can finish before someone else does (2026-12-21: Aletheore got 8 outside PRs between 13:10 and 13:20 UTC)
 
 ## Reporting
 
