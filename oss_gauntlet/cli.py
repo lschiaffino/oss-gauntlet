@@ -59,7 +59,9 @@
                           the deduplicated issues updated in the last N days (default 14). A burst of 4+
                           issues of one repo whose titles start alike prints as one line
   oss search --fresh [--days N]
-                          ring 2: the same labels in any repo, issues created in the last N days
+                          ring 2: the same labels plus `contributions welcome`, `accepting prs`,
+                          `status: accepting prs`, `good-first-issue` and `help-wanted`, in any
+                          repo, issues created in the last N days
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
@@ -895,6 +897,10 @@ SEARCH_LIMIT = 30
 SEARCH_PAUSE = float(os.environ.get("OSS_SEARCH_PAUSE", "2.1"))  # the search API allows 30 calls a minute
 FRESH_LANGUAGES = ("TypeScript", "JavaScript", "Python", "Go", "Rust", "PHP", "Ruby")  # what we can run locally
 FRESH_LIMIT = 50
+# ring 2 also reads the rarer "take this" labels: on 2026-12-21 (22 h) both rings were thin and these had to be
+# searched by hand
+FRESH_LABELS = SEARCH_LABELS + ("contributions welcome", "accepting prs", "status: accepting prs",
+                                "good-first-issue", "help-wanted")
 
 
 def flow_list(val):
@@ -1004,9 +1010,9 @@ def search_issues(selected, since):
 def fresh_issues(since):
     """{url: issue} for the ring-2 search: the labels in any repo, created since `since`, per language."""
     found, searched = {}, 0
-    total = len(FRESH_LANGUAGES) * len(SEARCH_LABELS)
+    total = len(FRESH_LANGUAGES) * len(FRESH_LABELS)
     for lang in FRESH_LANGUAGES:
-        for label in SEARCH_LABELS:
+        for label in FRESH_LABELS:
             if searched:
                 time.sleep(SEARCH_PAUSE)
             searched += 1

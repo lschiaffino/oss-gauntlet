@@ -1291,17 +1291,20 @@ class Search(OssTest):
         ])
         r = self.oss("search", "--fresh")
         searches = [c for c in self.gh_calls() if c.startswith("search issues")]
-        self.assertEqual(len(searches), 14)  # 7 languages x 2 labels
+        self.assertEqual(len(searches), 49)  # 7 languages x 7 labels
         since = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
         self.assertTrue(all(f"--created >={since}" in c for c in searches))
         self.assertTrue(any("--label help wanted --language Rust" in c for c in searches))
+        for label in ("contributions welcome", "accepting prs", "status: accepting prs", "good-first-issue",
+                      "help-wanted"):
+            self.assertTrue(any(f"--label {label} --language Go" in c for c in searches), label)
         self.assertFalse(any("in:title,body" in c for c in searches))  # no topic terms
         self.assertFalse([c for c in self.gh_calls() if c.startswith("issue list")])  # no seed repos
         self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#1"])
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertIn("fresh, languages: TypeScript", r.stdout)
-        self.assertIn("search 1/14: TypeScript [good first issue], 0 issues so far", r.stderr)
-        self.assertIn("search 14/14: Ruby [help wanted], 2 issues so far", r.stderr)
+        self.assertIn("search 1/49: TypeScript [good first issue], 0 issues so far", r.stderr)
+        self.assertIn("search 49/49: Ruby [help-wanted], 2 issues so far", r.stderr)
 
     def test_fresh_drops_every_repo_of_a_blocklisted_owner(self):
         with open(os.path.join(self.home, "interests.yaml"), "a") as f:
