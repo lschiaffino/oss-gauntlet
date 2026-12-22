@@ -1023,6 +1023,32 @@ class Sync(OssTest):
                     ["api repos/o/r/commits/main", "", 0]])
         self.assertIn("A <- needs follow-up: failing test", self.oss("sync").stdout)
 
+    def test_sync_flags_a_pr_whose_issue_someone_else_closed(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "U/553",
+                            "issue": 541, "last_push": "2026-01-02T00:00:00+00:00"}])
+        refs = lambda *nodes: json.dumps({"data": {"repository": {"issue": {
+            "state": "CLOSED" if nodes and nodes[-1].get("merged") else "OPEN",
+            "closedByPullRequestsReferences": {"nodes": list(nodes)}}}}})
+        ours = {"url": "U/553", "merged": False, "author": {"login": "me"}}
+        theirs = {"url": "U/554", "merged": True, "author": {"login": "MFTTT11"}}
+        self.rules([["pr view U/553", self.pr("OPEN"), 0], ["api graphql", refs(ours), 0]])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+        self.assertIn("number=541", " ".join(self.gh_calls()))
+
+        self.rules([["pr view U/553", self.pr("OPEN"), 0], ["api graphql", refs(ours, theirs), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("U/553 <- needs follow-up: superseded by U/554", out)
+        self.assertEqual(self.ledger()["entries"][0]["superseded_by"], "U/554")
+
+        self.oss("ack", "a", "maintainer merged another PR")
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+
+        self.rules([["pr view U/553", self.pr("OPEN"), 0], ["api graphql", "", 1]])
+        led = self.ledger()
+        led["entries"][0].pop("acked_at")
+        self.write_ledger(led["entries"])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+
     def test_sync_flag_names_requested_changes(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         self.rules([["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED"), 0]])

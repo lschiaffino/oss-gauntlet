@@ -707,6 +707,41 @@ def base_failing(repo, ref):
     return names
 
 
+SUPERSEDED_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      state
+      closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
+        nodes { url merged author { login } }
+      }
+    }
+  }
+}"""
+
+
+def superseded_by(e):
+    """URL of someone else's merged PR that closed the issue of our open PR e, or None
+    (also when GitHub can't be read: this flag is a hint, never a reason to fail)."""
+    number = issue_number(e)
+    if not number or "/" not in e.get("repo", ""):
+        return None
+    owner, name = e["repo"].split("/", 1)
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}",
+                        "-F", f"number={number}", "-f", f"query={SUPERSEDED_QUERY}"], text=True, capture_output=True)
+    try:
+        issue = json.loads(r.stdout)["data"]["repository"]["issue"] if r.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        issue = None
+    if not issue or issue.get("state") != "CLOSED":
+        return None
+    login = (me(check=False) or "").lower()
+    for pr in (issue.get("closedByPullRequestsReferences") or {}).get("nodes") or []:
+        if pr.get("merged") and ((pr.get("author") or {}).get("login") or "").lower() != login \
+                and pr.get("url") != e.get("pr_url"):
+            return pr.get("url")
+    return None
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -718,7 +753,9 @@ def cmd_ack(led, cid, note=None):
         sys.exit(f"{cid} is {e.get('status')}: only a shipped PR can be acked")
     reasons = e.get("followup_reasons") or []
     e.update(acked_at=now(), acked_checks=list(e.get("failing_checks") or []),
-             acked_changes="changes requested" in reasons, needs_followup=False, followup_reasons=[])
+             acked_changes="changes requested" in reasons,
+             acked_superseded=any(r.startswith("superseded by") for r in reasons),
+             needs_followup=False, followup_reasons=[])
     if note:
         e["ack_note"] = note
     save(led)
@@ -757,7 +794,11 @@ def cmd_sync(led):
             if acked(e):
                 failing = [n for n in failing if n not in (e.get("acked_checks") or [])]
             changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
-            e["needs_followup"] = bool(new or failing or changes)
+            other = superseded_by(e)
+            e["superseded_by"] = other
+            if acked(e) and e.get("acked_superseded"):
+                other = None
+            e["needs_followup"] = bool(new or failing or changes or other)
             e["failing_checks"] = failing
             e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
             why = []
@@ -768,6 +809,8 @@ def cmd_sync(led):
                 why.append("changes requested")
             if failing:
                 why.append("failing " + ", ".join(n or "?" for n in failing))
+            if other:
+                why.append(f"superseded by {other} (the issue is closed: close ours or ask)")
             e["followup_reasons"] = why
         e["synced_at"] = now()
         flag = ""
