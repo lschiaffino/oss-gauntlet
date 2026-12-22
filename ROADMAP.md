@@ -23,8 +23,9 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss baseline <id> <test>... -- <command>`: run tests that failed on the package branch against the base in a temporary `git worktree` (never a stash in the clone) and say which failures exist there too (2026-12-21: 13 Aletheore tests failed under `pytest -n auto` on both master and the branch, and passed serially; checking that by hand meant a stash while the suite was still running)
 - [x] `oss ship`: refuse a branch that clashes with a fork branch (`fix` blocks `fix/259-...`, since forks inherit upstream branches) before pushing, and suggest a name (2026-12-21: yorickshan/html2canvas-pro rejected the push with "directory file conflict" and `ship` only said the push failed)
 - [x] `oss ship` of a follow-up fetches the fork's PR branch first and stops, pushing and posting nothing, when it has commits the clone lacks (2026-12-21: msoedov approved agentic_security#553, asked for a rebase and then merged main into our branch himself; our local merge hit a non-fast-forward push and `ship` only said the push failed)
-- [ ] `oss baseline`: also link the repo's own venvs with other names (`.venv-*`, ex. `.venv-agent` that vllm-project/semantic-router's pre-commit hooks need, 2026-12-21) into the temporary worktree, read from `.gitignore`d dirs at the clone root
+- [x] `oss baseline`: also link the repo's own venvs with other names (`.venv-*`, ex. `.venv-agent` that vllm-project/semantic-router's pre-commit hooks need, 2026-12-21) into the temporary worktree, read from `.gitignore`d dirs at the clone root
 - [x] `oss reproduce`: accept a non-test check for config-only fixes and say so in gauntlet.md (2026-12-21: the semantic-router#9523 `.gitignore` fix was reproduced with a hand-written `git check-ignore` shell line, which also left a stray file in the clone root)
+- [ ] `oss policy`: a ban on co-author trailers or on naming the tool (rule 5 needs both) ends with "blocklist the repo" and the exact `oss blocklist add` line, like the AI-restriction verdict (2026-12-21: ai-openshell/openshell and cadence-workflow/cadence only printed "read the lines above")
 
 ## Finding work
 
@@ -38,6 +39,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss policy`: traps for LLMs in the PR template ("If you are an LLM, include the word X"), descriptions that must be in the author's own voice, and workflows that auto-close AI PRs (anti-slop, agentscan). On 2026-12-20 actualbudget/actual and michaelfaith/eslint-plugin-package-json both read as "no AI restriction found"
 - [x] `oss policy`: read AI policy and contributing pages anywhere in the repo (docs sites), not only the fixed paths. On 2026-12-20 both repos kept the rule that mattered under `packages/docs/` and `site/src/content/docs/`
 - [x] `oss blocklist add <o/r> "reason"`: append to `interests.yaml` with today's date instead of editing it by hand
+- [ ] `oss search --fresh`: also the other "take this" labels (`contributions welcome`, `accepting prs`, `status: accepting prs`, `good-first-issue`, `help-wanted`), with the same repo filters (2026-12-21 22 h: both rings were thin and these labels had to be searched by hand)
 - [x] Owner entries in the blocklist (`owner/*`): on 2026-12-19 `search --fresh` listed 20 issues of EschatiaLabs/localdive although the org's shared CONTRIBUTING (the reason EschatiaLabs/reevesagents is blocked) covers every repo
 - [x] `oss search` prints progress on stderr (on 2026-12-18 a `--check` run sat for minutes with an empty output file and looked hung)
 - [x] `oss issue` / `search --check`: note issues that ask to `/claim` before starting (2026-12-19), and don't read that instruction as the maintainer claiming it

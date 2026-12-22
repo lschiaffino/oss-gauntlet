@@ -1976,6 +1976,19 @@ def cmd_reproduce(args):
 DEP_DIRS = ("node_modules", ".venv", "venv", "vendor")
 
 
+def dep_dirs(clone):
+    """DEP_DIRS in the clone root, plus ignored venvs with other names (`.venv-agent`, `venv311`): on 2026-12-21
+    vllm-project/semantic-router's pre-commit hooks needed `.venv-agent`, which the worktree didn't get."""
+    found = [d for d in DEP_DIRS if os.path.isdir(os.path.join(clone, d))]
+    extra = sorted(d for d in os.listdir(clone) if d not in DEP_DIRS and d.startswith((".venv", "venv"))
+                   and os.path.isdir(os.path.join(clone, d)))
+    if extra:
+        r = subprocess.run(["git", "check-ignore", "--"] + extra, cwd=clone, text=True, capture_output=True)
+        ignored = set(r.stdout.split())
+        found += [d for d in extra if d in ignored]
+    return found
+
+
 def cmd_baseline(args):
     """Tell pre-existing failures from ones the branch caused, without touching the clone: check out the base in
     a temporary `git worktree`, run each test there, and remove the worktree in a finally. On 2026-12-21 13
@@ -2015,9 +2028,9 @@ def cmd_baseline(args):
                            capture_output=True)
         if r.returncode != 0:
             sys.exit(f"git worktree add failed: {r.stderr.strip()}")
-        for d in DEP_DIRS:
+        for d in dep_dirs(clone):
             src = os.path.join(clone, d)
-            if os.path.isdir(src) and not os.path.exists(os.path.join(tree, d)):
+            if not os.path.exists(os.path.join(tree, d)):
                 os.symlink(os.path.realpath(src), os.path.join(tree, d))
         for t in tests:
             c = command(t)

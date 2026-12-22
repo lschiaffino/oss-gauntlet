@@ -764,6 +764,18 @@ class Baseline(OssTest):
         self.assertIn("node_modules/none.txt: fails on the base too", r.stdout)
         self.assertTrue(os.path.isfile(os.path.join(self.clone, "node_modules", "dep.txt")))
 
+    def test_ignored_venvs_with_other_names_are_linked_and_unignored_ones_are_not(self):
+        """2026-12-21: semantic-router's pre-commit hooks needed `.venv-agent` in the worktree."""
+        with open(os.path.join(self.clone, ".gitignore"), "w") as f:
+            f.write(".venv-*/\n")
+        for d in (".venv-agent", "venv-unignored"):
+            os.makedirs(os.path.join(self.clone, d))
+            with open(os.path.join(self.clone, d, "dep.txt"), "w") as f:
+                f.write("x\n")
+        r = self.oss("baseline", "a", ".venv-agent/dep.txt", "venv-unignored/dep.txt", "--", "test -f", ok=False)
+        self.assertIn(".venv-agent/dep.txt: passes on the base", r.stdout)
+        self.assertIn("venv-unignored/dep.txt: fails on the base too", r.stdout)
+
     def test_usage_and_unknown_package(self):
         self.assertIn("usage: oss baseline", self.oss("baseline", "a", "--", "true", ok=False).stderr)
         self.assertIn("usage: oss baseline", self.oss("baseline", "a", "t", ok=False).stderr)
