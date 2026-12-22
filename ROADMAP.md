@@ -62,6 +62,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss brake`: the volume brake of RULES.md (closed-unmerged in 7 days, merge rate over 14 days, open PRs no person answered) and the target of the run. Until 2026-12-20 every run worked it out by hand from the ledger, and `sync` didn't record whether a person ever replied
 - [x] `oss today`: don't count private repos (2026-12-20: 4 commits in a private repo showed up as open source work)
 - [x] `oss brake`: read the complaints too. `sync` records comments and reviews from people that read like a complaint about spam, AI-made PRs or quality, and `brake` trips on one from the last 7 days and prints the words (2026-12-22: every run still printed "read the PR threads" and nobody did)
+- [x] `reproduce`, `baseline` and `suite`: output that isn't UTF-8 no longer crashes the gate; the bad bytes show as U+FFFD (2026-12-22: bield's Go tests on macOS print a file name with a `\xff` byte and all three died with a traceback)
 
 ## Setup
 

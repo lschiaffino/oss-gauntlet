@@ -1973,11 +1973,12 @@ def base_ref(clone, base):
 
 
 def run_test(cmd, cwd):
-    """Run the test command in the clone: (exit code, combined output). One argument runs through the shell."""
+    """Run the test command in the clone: (exit code, combined output). One argument runs through the shell.
+    Bytes that aren't UTF-8 (a test that names a file b"bad \\xff") come out as U+FFFD instead of crashing."""
     if len(cmd) == 1:
-        r = subprocess.run(cmd[0], cwd=cwd, shell=True, text=True, capture_output=True)
+        r = subprocess.run(cmd[0], cwd=cwd, shell=True, text=True, errors="replace", capture_output=True)
     else:
-        r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+        r = subprocess.run(cmd, cwd=cwd, text=True, errors="replace", capture_output=True)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
@@ -2314,7 +2315,7 @@ def cmd_suite(args):
             signal.signal(signal.SIGTERM, previous)
     code = proc.returncode
     elapsed = _clock(time.time() - started)
-    with open(log_path) as f:
+    with open(log_path, errors="replace") as f:
         out = f.read()
     block = [f"## Gate 2 - Suite (oss suite, {now()[:16].replace('T', ' ')} UTC)", "",
              f"Command: `{shown}`", f"Ran {elapsed} in {meta['clone']}; full output in contributions/{cid}/suite.log"]

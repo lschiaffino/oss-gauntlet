@@ -642,6 +642,12 @@ class Reproduce(OssTest):
         self.assertIn("has no attribute 'y'", g)
         self.assertIn("Result: pass", g)
 
+    def test_output_that_is_not_utf8_does_not_crash_it(self):
+        # 2026-12-22: a Go test on macOS printed a file name with a \xff byte and the gate died
+        r = self.oss("reproduce", "a", "lib.py", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; " + self.TEST)
+        self.assertIn("without the fix: exit 1, with the fix: exit 0: pass", r.stdout)
+        self.assertIn("open bad \ufffd utf-8", self.read(self.gauntlet))
+
     def test_uncommitted_fix_edits_are_kept(self):
         with open(self.lib, "a") as f:
             f.write("z = 3\n")
@@ -749,6 +755,12 @@ class Baseline(OssTest):
         self.assertEqual(self.read(os.path.join(self.clone, "lib.py")), "x = 1\ny = 2\n")
         self.assertEqual(self.worktrees(), 1)
 
+    def test_output_that_is_not_utf8_does_not_crash_it(self):
+        r = self.oss("baseline", "a", "z", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; python3 -c 'import lib; lib.{}'")
+        self.assertIn("z: fails on the base too", r.stdout)
+        self.assertIn("open bad \ufffd utf-8", self.read(self.gauntlet))
+        self.assertEqual(self.worktrees(), 1)
+
     def test_all_pre_existing_exits_0_and_runs_on_the_base_not_the_branch(self):
         r = self.oss("baseline", "a", "y", "--", "python3 -c 'import lib; lib.{}'")
         self.assertIn("1 of 1 pre-existing", r.stdout)
@@ -833,6 +845,14 @@ class Suite(OssTest):
         self.assertIn("Result: exit 0, pass", g)
         self.assertRegex(g, r"Issue o/r#7 rechecked [1-9]\d* times")
         self.assertIn("12 passed", self.read(os.path.join(self.home, "contributions", "a", "suite.log")))
+
+    def test_output_that_is_not_utf8_does_not_crash_it(self):
+        self.answer(issue_detail())
+        r = self.oss("suite", "a", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; exit 1", ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        g = self.read(self.gauntlet)
+        self.assertIn("open bad \ufffd utf-8", g)
+        self.assertIn("Result: exit 1, fail", g)
 
     def test_the_suite_runs_in_the_clone_and_keeps_its_exit_code(self):
         self.answer(issue_detail())
