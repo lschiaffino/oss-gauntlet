@@ -669,14 +669,28 @@ def is_bot(login):
     return login.endswith("[bot]") or login.endswith("-bot") or login in BOTS or login in extra
 
 
+def is_red(c):
+    return c.get("conclusion") in ("FAILURE", "TIMED_OUT") or c.get("state") in ("FAILURE", "ERROR")
+
+
+def is_queue_check(c):
+    """A merge-queue bot's check ("Rule: queue approved pull requests (queue)" from Mergify). It goes
+    red when the PR leaves the queue (a timeout, a check of the merge batch): only maintainers requeue."""
+    name = c.get("name") or c.get("context") or ""
+    url = c.get("detailsUrl") or c.get("targetUrl") or ""
+    return bool(re.match(r"Rule: .+ \(queue\)$", name)) or "dashboard.mergify.com" in url
+
+
 def failing_checks(rollup):
     """Names of the red entries in a PR's statusCheckRollup: check runs (name, conclusion) and
-    commit statuses (context, state), which CI services like Netlify, Vercel or CircleCI post."""
-    out = []
-    for c in rollup or []:
-        if c.get("conclusion") in ("FAILURE", "TIMED_OUT") or c.get("state") in ("FAILURE", "ERROR"):
-            out.append(c.get("name") or c.get("context"))
-    return out
+    commit statuses (context, state), which CI services like Netlify, Vercel or CircleCI post.
+    Merge-queue checks are left out: see queue_failures."""
+    return [c.get("name") or c.get("context") for c in rollup or [] if is_red(c) and not is_queue_check(c)]
+
+
+def queue_failures(rollup):
+    """Names of the red merge-queue checks: the PR was approved and queued, then left the queue."""
+    return [c.get("name") or c.get("context") for c in rollup or [] if is_red(c) and is_queue_check(c)]
 
 
 def base_failing(repo, ref):
@@ -745,6 +759,7 @@ def cmd_sync(led):
             changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
             e["needs_followup"] = bool(new or failing or changes)
             e["failing_checks"] = failing
+            e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
             why = []
             if new:
                 who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
@@ -759,6 +774,8 @@ def cmd_sync(led):
         if e.get("needs_followup") and e["status"] == "shipped":
             reasons = "; ".join(e.get("followup_reasons") or [])
             flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
+        elif e["status"] == "shipped" and e.get("queue_failures"):
+            flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
         print(f"{e['status']:10} {e['pr_url']}{flag}")
     save(led)
 

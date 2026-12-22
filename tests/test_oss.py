@@ -1004,6 +1004,25 @@ class Sync(OssTest):
         self.assertEqual(self.ledger()["entries"][0]["followup_reasons"],
                          ["comments from waterplea", "failing E2E result"])
 
+    def test_sync_does_not_ask_a_follow_up_when_the_pr_left_a_merge_queue(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        checks = [{"name": "Rule: queue approved pull requests (queue)", "conclusion": "FAILURE",
+                   "detailsUrl": "https://dashboard.mergify.com/orgs/o/repos/r/queues/status?pull=1"},
+                  {"name": "PR Qualification", "conclusion": "SUCCESS"}]
+        self.rules([["pr view A", self.pr("OPEN", checks=checks, decision="APPROVED", base="main"), 0]])
+        out = self.oss("sync").stdout
+        self.assertNotIn("needs follow-up", out)
+        self.assertIn("A (left the merge queue: Rule: queue approved pull requests (queue); maintainers requeue it)", out)
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["needs_followup"], e["failing_checks"], e["queue_failures"]),
+                         (False, [], ["Rule: queue approved pull requests (queue)"]))
+        self.assertFalse(any(c.startswith("api repos/") for c in self.gh_calls()))
+
+        checks.append({"name": "test", "conclusion": "FAILURE"})
+        self.rules([["pr view A", self.pr("OPEN", checks=checks, base="main"), 0],
+                    ["api repos/o/r/commits/main", "", 0]])
+        self.assertIn("A <- needs follow-up: failing test", self.oss("sync").stdout)
+
     def test_sync_flag_names_requested_changes(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         self.rules([["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED"), 0]])

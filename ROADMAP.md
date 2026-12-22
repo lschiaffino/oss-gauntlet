@@ -26,6 +26,8 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss baseline`: also link the repo's own venvs with other names (`.venv-*`, ex. `.venv-agent` that vllm-project/semantic-router's pre-commit hooks need, 2026-12-21) into the temporary worktree, read from `.gitignore`d dirs at the clone root
 - [x] `oss reproduce`: accept a non-test check for config-only fixes and say so in gauntlet.md (2026-12-21: the semantic-router#9523 `.gitignore` fix was reproduced with a hand-written `git check-ignore` shell line, which also left a stray file in the clone root)
 - [x] `oss policy`: a ban on co-author trailers or on naming the tool (rule 5 needs both) ends with "blocklist the repo" and the exact `oss blocklist add` line, like the AI-restriction verdict (2026-12-21: ai-openshell/openshell and cadence-workflow/cadence only printed "read the lines above")
+- [x] `oss sync` doesn't ask for a follow-up when the PR left a merge queue (Mergify's red "Rule: ... (queue)" check): it prints "left the merge queue", since only maintainers requeue (2026-12-22: vllm-project/semantic-router#9609, approved three times, was flagged at 07 h and again at 10 h for a queue timeout)
+- [ ] `oss sync` flags a shipped PR whose issue was closed by someone else's merged PR ("superseded by #N"), so the run doesn't wait on a PR that can't merge (2026-12-22: msoedov merged agentic_security#554 for the issue of our #553, and only a by-hand read of the PR noticed)
 
 ## Finding work
 
