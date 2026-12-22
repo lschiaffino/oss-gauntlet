@@ -19,10 +19,12 @@
                           changes
   oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
-  oss reproduce <id> <fix path>... -- <test command>
+  oss reproduce <id> [--check] <fix path>... -- <test command>
                           gate 1: put only the fix files back to the base branch, run the test
                           (must fail), restore them even when interrupted, run it again (must
-                          pass) and append both results to gauntlet.md. Exits 1 unless it reproduces
+                          pass) and append both results to gauntlet.md. Exits 1 unless it reproduces.
+                          --check: a config-only fix proved by a command, not a test (said in
+                          gauntlet.md); files the check leaves in the clone are removed
   oss baseline <id> <test>... -- <command>
                           run tests that fail on the package branch against the base in a
                           temporary git worktree (never a stash in the clone), one run per test
@@ -1842,6 +1844,14 @@ def tail(text, n=12):
     return "\n".join(lines[-n:]) if lines else "(no output)"
 
 
+def untracked(clone):
+    """Untracked files in the clone, ignored ones included, as paths relative to its root (a whole untracked
+    directory is one entry ending in /, so node_modules costs one line)."""
+    r = subprocess.run(["git", "ls-files", "--others", "--directory", "-z"], cwd=clone,
+                       capture_output=True, text=True)
+    return {f for f in r.stdout.split("\0") if f}
+
+
 def _interrupt(signum, frame):
     raise KeyboardInterrupt
 
@@ -1851,10 +1861,17 @@ def cmd_reproduce(args):
     (must fail), restore them in a finally (also on Ctrl-C or SIGTERM), run it again (must pass), and append
     both results to gauntlet.md. On 2026-12-21 an interrupted `git stash; test; git stash pop` left the fix
     stashed, and a `git stash` of everything had stashed the new test too, so the failing run proved nothing."""
-    if "--" not in args or args.index("--") < 2 or args.index("--") == len(args) - 1:
-        sys.exit("usage: oss reproduce <id> <fix path>... -- <test command>")
+    usage = "usage: oss reproduce <id> [--check] <fix path>... -- <test command>"
+    if "--" not in args:
+        sys.exit(usage)
     i = args.index("--")
-    cid, paths, cmd = args[0], args[1:i], args[i + 1:]
+    head, cmd = args[:i], args[i + 1:]
+    check = "--check" in head
+    head = [a for a in head if a != "--check"]
+    if len(head) < 2 or not cmd:
+        sys.exit(usage)
+    cid, paths = head[0], head[1:]
+    what = "check" if check else "test"
     meta = package_meta(cid)
     if meta is None:
         sys.exit(f"no package {cid} (contributions/{cid}/meta.json)")
@@ -1881,6 +1898,26 @@ def cmd_reproduce(args):
         if originals[p] == saved[p]:
             sys.exit(f"{p} is the same as on {meta['base']}: it is not part of the fix")
 
+    untracked_before = untracked(clone) if check else set()
+    stray = []
+
+    def clean():
+        # A check (ex. `touch x.log && git check-ignore -q x.log`) leaves its probe files in the clone, often
+        # ignored ones that `git status` doesn't show. Remove what is new, never a fix path or anything there
+        # before. Test runs keep their caches and build output: only --check cleans.
+        if not check:
+            return
+        for f in sorted(untracked(clone) - untracked_before - set(paths)):
+            full = os.path.join(clone, f.rstrip("/"))
+            try:
+                if os.path.isdir(full) and not os.path.islink(full):
+                    shutil.rmtree(full)
+                else:
+                    os.remove(full)
+                stray.append(f)
+            except OSError:
+                pass
+
     import signal
     previous = signal.signal(signal.SIGTERM, _interrupt)
     try:
@@ -1897,22 +1934,30 @@ def cmd_reproduce(args):
         for p, data in saved.items():
             with open(os.path.join(clone, p), "wb") as f:
                 f.write(data)
+        clean()
         signal.signal(signal.SIGTERM, previous)
     print("with the fix", flush=True)
-    after = run_test(cmd, clone)
+    try:
+        after = run_test(cmd, clone)
+    finally:
+        clean()
     ok = before[0] != 0 and after[0] == 0
     why = []
     if before[0] == 0:
-        why.append("the test passes without the fix, so it does not reproduce the issue")
+        why.append(f"the {what} passes without the fix, so it does not reproduce the issue")
     if after[0] != 0:
-        why.append("the test fails with the fix")
+        why.append(f"the {what} fails with the fix")
     verdict = "pass" if ok else "fail"
-    block = [f"## Gate 1 - Reproduce (oss reproduce, {now()[:16].replace('T', ' ')} UTC)", "",
-             f"Fix files put back to {meta['base']} ({base[:10]}): {', '.join(paths)}",
-             f"Command: `{' '.join(cmd)}`", "",
+    block = [f"## Gate 1 - Reproduce (oss reproduce, {now()[:16].replace('T', ' ')} UTC)", ""]
+    if check:
+        block += ["Not a test: a check command for a config-only fix (no code path a unit test could reach).", ""]
+    block += [f"Fix files put back to {meta['base']} ({base[:10]}): {', '.join(paths)}",
+             f"{'Check' if check else 'Command'}: `{' '.join(cmd)}`", "",
              f"Without the fix: exit {before[0]}", "```", tail(before[1]), "```", "",
              f"With the fix: exit {after[0]}", "```", tail(after[1]), "```", "",
              f"Result: {verdict}" + (f" ({'; '.join(why)})" if why else ""), ""]
+    if stray:
+        block[-1:-1] = [f"Removed files the command left in the clone: {', '.join(stray)}"]
     path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
     sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
     with open(path, "a") as f:
@@ -1920,6 +1965,8 @@ def cmd_reproduce(args):
     print(f"without the fix: exit {before[0]}, with the fix: exit {after[0]}: {verdict}")
     for w in why:
         print(f"  {w}")
+    if stray:
+        print(f"removed files the command left in the clone: {', '.join(stray)}")
     print(f"appended to contributions/{cid}/gauntlet.md")
     if not ok:
         sys.exit(1)

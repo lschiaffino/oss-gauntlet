@@ -679,6 +679,32 @@ class Reproduce(OssTest):
         self.assertIn("usage: oss reproduce", r.stderr)
         self.assertEqual(self.read(self.gauntlet), "all green\n")
 
+    def test_a_check_for_a_config_only_fix_is_labelled_and_its_stray_files_removed(self):
+        """2026-12-21: the semantic-router `.gitignore` fix was proved with a `git check-ignore` line that left
+        its probe file in the clone root."""
+        with open(os.path.join(self.clone, ".gitignore"), "w") as f:
+            f.write("*.log\n")
+        with open(os.path.join(self.clone, "keep.txt"), "w") as f:
+            f.write("mine\n")
+        git("add", ".gitignore", cwd=self.clone)
+        git("commit", "-q", "-m", "ignore logs", cwd=self.clone)
+        r = self.oss("reproduce", "a", "--check", ".gitignore", "--",
+                     "touch probe.log && git check-ignore -q probe.log")
+        self.assertIn("without the fix: exit 1, with the fix: exit 0: pass", r.stdout)
+        self.assertIn("removed files the command left in the clone: probe.log", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.clone, "probe.log")))
+        self.assertEqual(self.read(os.path.join(self.clone, "keep.txt")), "mine\n")
+        self.assertEqual(self.read(os.path.join(self.clone, ".gitignore")), "*.log\n")
+        g = self.read(self.gauntlet)
+        self.assertIn("Not a test: a check command for a config-only fix", g)
+        self.assertIn("Check: `touch probe.log", g)
+        self.assertIn("Removed files the command left in the clone: probe.log", g)
+
+    def test_a_check_that_passes_without_the_fix_says_check(self):
+        r = self.oss("reproduce", "a", "--check", "lib.py", "--", "true", ok=False)
+        self.assertIn("the check passes without the fix", r.stdout)
+        self.assertNotIn("Removed files", self.read(self.gauntlet))
+
     def test_the_fix_comes_back_when_the_run_is_killed(self):
         p = subprocess.Popen([sys.executable, OSS, "reproduce", "a", "lib.py", "--", "sleep", "30"], env=self.env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

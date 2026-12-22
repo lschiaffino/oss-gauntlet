@@ -24,7 +24,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship`: refuse a branch that clashes with a fork branch (`fix` blocks `fix/259-...`, since forks inherit upstream branches) before pushing, and suggest a name (2026-12-21: yorickshan/html2canvas-pro rejected the push with "directory file conflict" and `ship` only said the push failed)
 - [x] `oss ship` of a follow-up fetches the fork's PR branch first and stops, pushing and posting nothing, when it has commits the clone lacks (2026-12-21: msoedov approved agentic_security#553, asked for a rebase and then merged main into our branch himself; our local merge hit a non-fast-forward push and `ship` only said the push failed)
 - [ ] `oss baseline`: also link the repo's own venvs with other names (`.venv-*`, ex. `.venv-agent` that vllm-project/semantic-router's pre-commit hooks need, 2026-12-21) into the temporary worktree, read from `.gitignore`d dirs at the clone root
-- [ ] `oss reproduce`: accept a non-test check for config-only fixes and say so in gauntlet.md (2026-12-21: the semantic-router#9523 `.gitignore` fix was reproduced with a hand-written `git check-ignore` shell line, which also left a stray file in the clone root)
+- [x] `oss reproduce`: accept a non-test check for config-only fixes and say so in gauntlet.md (2026-12-21: the semantic-router#9523 `.gitignore` fix was reproduced with a hand-written `git check-ignore` shell line, which also left a stray file in the clone root)
 
 ## Finding work
 

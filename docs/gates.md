@@ -14,6 +14,9 @@ feature, the test exercises the new behavior.
 them back, and the failure message from the first run. `oss reproduce <id> <fix files>... --
 <test command>` does both runs, puts the fix back even when interrupted, and appends the
 result to `gauntlet.md`. Name only the fix files: the new test has to stay in place.
+A config-only fix (a `.gitignore` line, a tool setting) has no test to write: pass `--check`
+with a command that proves it (ex. `git check-ignore -q path`), and `gauntlet.md` says it was
+a check, not a test. Files the check leaves in the clone (ignored ones too) are removed after each run.
 
 **Caught:** a test that passes on the default branch proves nothing. A stronger form is a
 mutation: on vshulcz/deja-vu#6801 the run removed the new empty-span filter, swapped an order
