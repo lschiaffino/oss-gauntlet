@@ -2394,6 +2394,25 @@ class DoctorTest(OssTest):
         self.assertIn("ok    ledger.json valid (0 entries)", out)
         self.assertIn("all good", out)
 
+    def fake_bash(self, major, minor):
+        path = os.path.join(self.home, "fakebin", "bash")
+        with open(path, "w") as f:
+            f.write(f"#!/bin/sh\necho {major}.{minor}\n")
+        os.chmod(path, 0o755)
+
+    def test_warns_about_an_old_bash(self):
+        # 2026-12-22: macOS bash 3.2 failed lacs-project/sysknife's CI scripts on `mapfile`
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        self.assertIn("warn  bash is not on PATH", self.doctor())
+        self.fake_bash(3, 2)
+        out = self.doctor()
+        self.assertIn("warn  bash on PATH is 3.2: repo scripts that use mapfile", out)
+        self.assertIn("brew install bash", out)
+        self.assertIn("all good", out)  # a warning, not a failure
+        self.fake_bash(5, 3)
+        self.assertIn("ok    bash 5.3 on PATH", self.doctor())
+
     def test_signed_out_gh_and_missing_skill_fail(self):
         self.rules([["auth status", "You are not logged into any GitHub hosts.", 1]])
         out = self.doctor(ok=False)

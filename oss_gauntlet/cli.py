@@ -1944,6 +1944,25 @@ def ledger_problems():
     return problems
 
 
+def bash_check(report):
+    """Warn when the `bash` on PATH is older than 4. macOS ships 3.2, and repo scripts that CI runs on Ubuntu
+    (`mapfile`, `${var,,}`, associative arrays) fail there with "command not found" or "bad substitution",
+    which reads like a broken gate (2026-12-22: lacs-project/sysknife's changelog and DCO checks)."""
+    if not shutil.which("bash"):
+        report("warn", "bash is not on PATH (most repos run their CI scripts with it)")
+        return
+    r = subprocess.run(["bash", "-c", 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"'], text=True, capture_output=True)
+    version = r.stdout.strip()
+    major = version.split(".")[0]
+    if r.returncode != 0 or not major.isdigit():
+        report("warn", "could not read the version of the bash on PATH")
+    elif int(major) < 4:
+        report("warn", f"bash on PATH is {version}: repo scripts that use mapfile or ${{var,,}} fail with it "
+                       "(macOS ships 3.2). brew install bash, and put /opt/homebrew/bin first on PATH")
+    else:
+        report("ok", f"bash {version} on PATH")
+
+
 def cmd_doctor():
     fails = 0
 
@@ -1978,6 +1997,7 @@ def cmd_doctor():
             report("ok", f"{tool} on PATH")
         else:
             report("fail", f"{tool} is not on PATH ({why})")
+    bash_check(report)
     problems = ledger_problems()
     for p in problems:
         report("fail", f"ledger: {p}")

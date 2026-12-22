@@ -73,6 +73,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] Linux: a systemd timer and a cron line next to the launchd example
 - [x] Package for `pipx install` with an `oss` entry point
 - [x] `oss ready <id>`: mark a draft PR ready for review once its CI is green (2026-12-19, F3-Nation asks the author to do it)
+- [x] `oss doctor`: warn when the `bash` on PATH is older than 4 (2026-12-22: macOS bash 3.2 failed lacs-project/sysknife's changelog and DCO scripts on `mapfile` and `${var,,}`, which looked like red gates until bash 5 was installed)
 
 ## Tests
 
