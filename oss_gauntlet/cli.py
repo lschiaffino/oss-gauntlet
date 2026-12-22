@@ -743,6 +743,29 @@ def superseded_by(e):
     return None
 
 
+COMPLAINT = re.compile(
+    r"\bspam(my|ming)?\b|\bslop\b|\b(ai|llm|bot|gpt|chatgpt|claude)[- ]generated\b"
+    r"|\bgenerated (by|with) (an? )?(ai|llm|chatgpt|claude|copilot)\b|\b(low|poor)[- ]quality\b"
+    r"|\b(no|stop( sending)?|don'?t (send|want)) (more )?(ai|llm|bot)( generated)? (prs?|pull requests|contributions)\b",
+    re.I)
+
+
+def complaints(items):
+    """Comments and reviews from people (not us, not bots) that read like a complaint about
+    spam, AI-made PRs or quality: the brake of RULES.md trips on those. A hint, never proof:
+    `oss brake` prints the words so the run reads the thread and decides."""
+    out = []
+    for c in items:
+        login = (c.get("author") or {}).get("login")
+        if not login or login == me() or is_bot(login):
+            continue
+        m = COMPLAINT.search(c.get("body") or "")
+        if m:
+            out.append({"author": login, "at": c.get("createdAt") or c.get("submittedAt") or "",
+                        "words": m.group(0)})
+    return out
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -775,6 +798,9 @@ def cmd_sync(led):
             print(f"could not read {e['pr_url']}")
             continue
         pr = json.loads(r.stdout)
+        found = complaints(pr["comments"] + pr["reviews"])
+        if found:
+            e["complaints"] = found
         if pr["state"] == "MERGED":
             e.update(status="merged", merged_at=pr.get("mergedAt"))
         elif pr["state"] == "CLOSED":
@@ -1664,7 +1690,8 @@ def brake_state(led, now_=None):
 
     Trips on a PR closed without merge in the last 7 days, a merge rate under 60% over the PRs
     decided in the last 14 days, or more than OSS_MAX_SILENT open PRs no person answered.
-    Complaints from maintainers can't be read from the ledger: the run still checks those by hand."""
+    Also trips on a complaint about spam, AI-made PRs or quality that `sync` found in the
+    last 7 days (words, not judgment: the run still reads the thread)."""
     now_ = now_ or datetime.now(timezone.utc)
     when = lambda e, k: parse_time(e[k]) if e.get(k) else None
     prs = [e for e in led["entries"] if e.get("type") == "pr" and e.get("pr_url")]
@@ -1678,7 +1705,11 @@ def brake_state(led, now_=None):
     open_ = [e for e in prs if e.get("status") in ("shipped", "followup-ready")]
     silent = [e for e in open_ if e.get("human_replied") is False]
     unsynced = [e for e in open_ if "human_replied" not in e]
+    complained = [(e, c) for e in prs for c in e.get("complaints") or []
+                  if c.get("at") and now_ - parse_time(c["at"]) <= timedelta(days=7)]
     reasons = []
+    if complained:
+        reasons.append(f"{len(complained)} complaint(s) about spam, AI or quality in 7 days")
     if closed:
         reasons.append(f"{len(closed)} PR closed without merge in 7 days")
     if rate is not None and rate < 0.6:
@@ -1690,7 +1721,7 @@ def brake_state(led, now_=None):
     goal = BRAKE_GOAL if reasons else DAILY_GOAL
     return {"tripped": bool(reasons), "reasons": reasons, "closed": closed, "decided": len(decided),
             "merged": merged, "rate": rate, "open": len(open_), "silent": silent, "unsynced": unsynced,
-            "goal": goal, "shipped_today": shipped_today,
+            "goal": goal, "shipped_today": shipped_today, "complained": complained,
             "this_run": max(0, min(PER_RUN, goal - len(shipped_today)))}
 
 
@@ -1704,7 +1735,9 @@ def cmd_brake(led):
     print(f"  open PRs with no reply from a person: {len(b['silent'])} of {b['open']} (limit {MAX_SILENT})")
     if b["unsynced"]:
         print(f"  ({len(b['unsynced'])} open PRs not synced since replies were tracked: run `oss sync`)")
-    print("  complaints about spam, AI or quality: not in the ledger, read the PR threads")
+    print("  complaints about spam, AI or quality in 7 days: "
+          + ("; ".join(f"{e['pr_url']} ({c['author']}: \"{c['words']}\")" for e, c in b["complained"]) or "none")
+          + " (words found by `oss sync`: read the thread before trusting either way)")
     print(f"goal today: {b['goal']}, shipped today: {len(b['shipped_today'])}, this run: {b['this_run']}")
 
 

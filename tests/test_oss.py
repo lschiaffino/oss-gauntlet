@@ -2476,6 +2476,35 @@ class BrakeTest(OssTest):
         self.assertNotIn("closed without merge in 7 days)", out)
         self.assertIn("(1 open PRs not synced since replies were tracked: run `oss sync`)", out)
 
+    def test_sync_records_complaints_and_they_trip_the_brake(self):
+        self.write_ledger([self.pr(1, "shipped"), self.pr(2, "shipped"), self.pr(3, "shipped")])
+        recent, old = self.ago(days=1), self.ago(days=9)
+        view = lambda state, comments, reviews=(): json.dumps(
+            {"state": state, "closedAt": recent, "comments": comments, "reviews": list(reviews),
+             "statusCheckRollup": [], "reviewDecision": ""})
+        self.rules([["pr view U1", view("CLOSED", [{"author": {"login": "maintainer"}, "createdAt": recent,
+                                                     "body": "Closing, we don't want AI-generated PRs here."}]), 0],
+                    ["pr view U2", view("OPEN", [{"author": {"login": "me"}, "createdAt": recent, "body": "not spam"},
+                                                 {"author": {"login": "spam-bot"}, "createdAt": recent, "body": "spam"},
+                                                 {"author": {"login": "dev"}, "createdAt": recent, "body": "Thanks, LGTM"}]), 0],
+                    ["pr view U3", view("OPEN", [], [{"author": {"login": "lead"}, "submittedAt": old,
+                                                      "body": "This is slop."}]), 0],
+                    ["api repos/", "", 0], ["api graphql", "", 1]])
+        self.oss("sync")
+        a, b, c = self.ledger()["entries"]
+        self.assertEqual(a["complaints"], [{"author": "maintainer", "at": recent, "words": "AI-generated"}])
+        self.assertNotIn("complaints", b)
+        self.assertEqual(c["complaints"][0]["words"], "slop")
+        out = self.oss("brake").stdout
+        # the closed PR trips it too; the 9-day-old review is out of the window
+        self.assertIn("brake: ON, goal lowered to 5 (1 complaint(s) about spam, AI or quality in 7 days;", out)
+        self.assertIn('U1 (maintainer: "AI-generated")', out)
+        self.assertNotIn("U3 (", out)
+
+    def test_no_complaints_reads_none(self):
+        self.write_ledger([self.pr(1, "merged", merged_at=self.ago(days=1))])
+        self.assertIn("complaints about spam, AI or quality in 7 days: none", self.oss("brake").stdout)
+
     def test_sync_records_whether_a_person_replied(self):
         self.write_ledger([self.pr(1, "shipped"), self.pr(2, "shipped")])
         view = lambda comments: json.dumps({"state": "OPEN", "comments": comments, "reviews": [],
