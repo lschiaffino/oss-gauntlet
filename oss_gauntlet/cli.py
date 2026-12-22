@@ -1532,6 +1532,8 @@ POLICY_RULES = [
                                r"(^|\s)/(take|claim)\b|get (it )?assigned (first|before)", re.I)),
     ("cla", re.compile(r"\bCLA\b|contributor license agreement", re.I)),
     ("dco", re.compile(r"signed-off-by|\bDCO\b|developer certificate of origin", re.I)),
+    # "no-cla" is not matched here: policy_findings turns a "cla" hit into it when the line says none is needed
+
 ]
 
 
@@ -1567,6 +1569,14 @@ def blob_query(owner, name, files, alias, workflows=False):
     return f"{alias}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {' '.join(parts)} }}"
 
 
+# A line that says no CLA is needed ("No CLA is required", "You don't need to sign a CLA", "accepted without a
+# CLA"). 2026-12-22: lacs-project/sysknife's "No CLA is required" made `policy` ask to mark the package needs_cla.
+NO_CLA_RX = re.compile(r"\bno\s+(CLA|contributor license agreement)\b|"
+                       r"(\bnot|n't|\bnever|\bnor)\s+(\w+\s+){0,3}(a\s+|any\s+|our\s+|the\s+)?(CLA|contributor license agreement)\b|"
+                       r"\bwithout\s+(a\s+|any\s+)?(CLA|contributor license agreement)\b|"
+                       r"\b(CLA|contributor license agreement)\s+(is|are)\s+(not|n't)\b", re.I)
+
+
 def policy_findings(texts):
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
     Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose)."""
@@ -1578,6 +1588,8 @@ def policy_findings(texts):
                 hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
             else:
                 hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
+            if "cla" in hits and NO_CLA_RX.search(line):
+                hits[hits.index("cla")] = "no-cla"
             if "no-autonomous-ai" in hits or "no-ai-attribution" in hits:
                 hits.remove("ai-restriction") if "ai-restriction" in hits else None
             out.extend((rule, source, no, line.strip()) for rule in hits)
@@ -1627,6 +1639,8 @@ def cmd_policy(ref):
         signed = cla_signed_for(f"{owner}/{name}")
         print(f"CLA: already signed ({signed} in cla_signed), no need to mark the package needs_cla" if signed
               else "CLA: not in cla_signed, mark the package needs_cla and leave it ready for the owner")
+    elif "no-cla" in rules:
+        print("CLA: the files say none is needed (lines above), the package does not need needs_cla")
     repo = f"{owner}/{name}"
 
     def where(*names):

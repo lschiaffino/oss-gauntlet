@@ -2244,6 +2244,23 @@ class Policy(OssTest):
         self.assertIn("CLA: already signed (O/* in cla_signed)", self.run_policy(files).stdout)
         self.assertNotIn("CLA:", self.run_policy({"README.md": "Hi.\n"}).stdout)
 
+    def test_a_line_that_says_no_cla_is_needed_does_not_ask_for_one(self):
+        # lacs-project/sysknife, 2026-12-22: "No CLA is required" printed "mark the package needs_cla"
+        files = {"CONTRIBUTING.md": "No CLA and no copyright waiver. The project is MIT.\n"
+                                    "No CLA is required. Sign off every commit with `git commit -s`.\n"
+                                    "You don't need to sign a CLA.\nThis project does not require a CLA.\n"
+                                    "Contributions are accepted without a CLA.\n"}
+        out = self.run_policy(files).stdout
+        for no in range(1, 6):
+            self.assertIn(f"no-cla               CONTRIBUTING.md:{no}", out)
+        self.assertNotIn("mark the package needs_cla", out)
+        self.assertIn("CLA: the files say none is needed", out)
+        # a real CLA line next to a denial still wins
+        files["CONTRIBUTING.md"] += "You must sign our CLA before we merge.\n"
+        out = self.run_policy(files).stdout
+        self.assertIn("cla                  CONTRIBUTING.md:6", out)
+        self.assertIn("CLA: not in cla_signed, mark the package needs_cla", out)
+
     def test_plain_mentions_of_ai_are_not_bans(self):
         out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
         self.assertIn("no AI restriction found", out)
