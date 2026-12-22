@@ -776,7 +776,28 @@ class Baseline(OssTest):
         self.assertIn(".venv-agent/dep.txt: passes on the base", r.stdout)
         self.assertIn("venv-unignored/dep.txt: fails on the base too", r.stdout)
 
+    def test_runs_tells_a_flaky_test_from_one_the_branch_broke(self):
+        """2026-12-22: a reader test failed 2 of 8 runs on main; one lucky run read as "the branch broke it"."""
+        counter = os.path.join(self.home, "count")
+        # Fails every other run: 1st run passes, 2nd fails, ...
+        flaky = f"n=$(cat {counter} 2>/dev/null || echo 0); echo $((n+1)) > {counter}; test $((n % 2)) -eq 0 # {{}}"
+        r = self.oss("baseline", "a", "flaky", "--", flaky, ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("flaky: passes on the base (the branch broke it); if it is timing-dependent, check with --runs 5", r.stdout)
+
+        os.remove(counter)
+        r = self.oss("baseline", "a", "--runs", "4", "flaky", "ok", "--", flaky.replace("# {}", "|| test {} = ok"), ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("flaky: flaky on the base too (2 of 4 runs failed)", r.stdout)
+        self.assertIn("ok: passes on the base (the branch broke it)\n", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("`flaky`: exit 1, flaky on the base too (2 of 4 runs failed): pre-existing", g)
+        self.assertIn("Result: 1 of 2 pre-existing; caused by the branch: ok", g)
+        self.assertEqual(self.worktrees(), 1)
+
     def test_usage_and_unknown_package(self):
+        for bad in (["--runs", "0"], ["--runs", "x"], ["--runs"]):
+            self.assertIn("usage: oss baseline", self.oss("baseline", "a", *bad, "t", "--", "true", ok=False).stderr)
         self.assertIn("usage: oss baseline", self.oss("baseline", "a", "--", "true", ok=False).stderr)
         self.assertIn("usage: oss baseline", self.oss("baseline", "a", "t", ok=False).stderr)
         self.assertIn("no package b", self.oss("baseline", "b", "t", "--", "true", ok=False).stderr)

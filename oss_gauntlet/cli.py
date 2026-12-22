@@ -25,12 +25,13 @@
                           pass) and append both results to gauntlet.md. Exits 1 unless it reproduces.
                           --check: a config-only fix proved by a command, not a test (said in
                           gauntlet.md); files the check leaves in the clone are removed
-  oss baseline <id> <test>... -- <command>
+  oss baseline <id> [--runs N] <test>... -- <command>
                           run tests that fail on the package branch against the base in a
-                          temporary git worktree (never a stash in the clone), one run per test
+                          temporary git worktree (never a stash in the clone), N runs per test
+                          (default 1; a test that fails some of them is flaky on the base too),
                           (`{}` in the command marks where the test goes, else it is appended),
                           and say which failures exist on the base too. Appends to gauntlet.md;
-                          exits 1 when a test passes on the base (the branch broke it)
+                          exits 1 when a test passes every run on the base (the branch broke it)
   oss suite <id> -- <command>
                           gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
@@ -2102,8 +2103,16 @@ def cmd_baseline(args):
     a temporary `git worktree`, run each test there, and remove the worktree in a finally. On 2026-12-21 13
     Aletheore tests failed under `pytest -n auto` on master and on the branch, and checking that by hand meant
     a stash in the clone while the suite was still running in it."""
+    usage = "usage: oss baseline <id> [--runs N] <test>... -- <command>"
+    runs = 1
+    if "--" in args and "--runs" in args[:args.index("--")]:
+        j = args.index("--runs")
+        if j + 1 >= len(args) or not args[j + 1].isdigit() or int(args[j + 1]) < 1:
+            sys.exit(usage)
+        runs = int(args[j + 1])
+        args = args[:j] + args[j + 2:]
     if "--" not in args or args.index("--") < 2 or args.index("--") == len(args) - 1:
-        sys.exit("usage: oss baseline <id> <test>... -- <command>")
+        sys.exit(usage)
     i = args.index("--")
     cid, tests, cmd = args[0], args[1:i], args[i + 1:]
     meta = package_meta(cid)
@@ -2142,23 +2151,35 @@ def cmd_baseline(args):
                 os.symlink(os.path.realpath(src), os.path.join(tree, d))
         for t in tests:
             c = command(t)
-            print(f"on {meta['base']} ({base[:10]}): {' '.join(c)}", flush=True)
-            code, out = run_test(c, tree)
-            results.append((t, code, out))
+            print(f"on {meta['base']} ({base[:10]}): {' '.join(c)}" + (f" ({runs} runs)" if runs > 1 else ""), flush=True)
+            failed, code, out = 0, 0, ""
+            for _ in range(runs):
+                rc, o = run_test(c, tree)
+                if rc != 0:
+                    failed, code, out = failed + 1, rc, o
+            results.append((t, code, out, failed))
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=clone, capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
         subprocess.run(["git", "worktree", "prune"], cwd=clone, capture_output=True)
         signal.signal(signal.SIGTERM, previous)
 
-    broke = [t for t, code, _ in results if code == 0]
+    # One passing run on the base proves little for a timing-dependent test (2026-12-22: a reader test of
+    # study8677/awesome-architecture failed 2 of 8 runs on main, and one lucky run read as "the branch broke it").
+    def verdict(failed):
+        if failed == 0:
+            return "passes on the base: the branch broke it" + ("" if runs > 1 else " (or it is flaky: try --runs 5)")
+        if failed < runs:
+            return f"flaky on the base too ({failed} of {runs} runs failed): pre-existing"
+        return "fails on the base too: pre-existing"
+
+    broke = [t for t, _, _, failed in results if failed == 0]
     block = [f"## Baseline (oss baseline, {now()[:16].replace('T', ' ')} UTC)", "",
              f"Tests that fail on the branch, run on {meta['base']} ({base[:10]}) in a temporary worktree",
              f"Command: `{' '.join(cmd)}`", ""]
-    for t, code, out in results:
-        verdict = "passes on the base: the branch broke it" if code == 0 else "fails on the base too: pre-existing"
-        block += [f"- `{t}`: exit {code}, {verdict}"]
-        if code != 0:
+    for t, code, out, failed in results:
+        block += [f"- `{t}`: exit {code}, {verdict(failed)}"]
+        if failed:
             block += ["```", tail(out, 6), "```"]
     block += ["", f"Result: {len(results) - len(broke)} of {len(results)} pre-existing"
               + (f"; caused by the branch: {', '.join(broke)}" if broke else ""), ""]
@@ -2166,8 +2187,13 @@ def cmd_baseline(args):
     sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
     with open(path, "a") as f:
         f.write(sep + "\n".join(block))
-    for t, code, _ in results:
-        print(f"  {t}: {'passes on the base (the branch broke it)' if code == 0 else 'fails on the base too'}")
+    for t, _, _, failed in results:
+        if failed == 0:
+            print(f"  {t}: passes on the base (the branch broke it)" + ("" if runs > 1 else "; if it is timing-dependent, check with --runs 5"))
+        elif failed < runs:
+            print(f"  {t}: flaky on the base too ({failed} of {runs} runs failed)")
+        else:
+            print(f"  {t}: fails on the base too")
     print(f"{len(results) - len(broke)} of {len(results)} pre-existing; appended to contributions/{cid}/gauntlet.md")
     if broke:
         sys.exit(1)
