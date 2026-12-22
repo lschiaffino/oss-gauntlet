@@ -31,6 +31,12 @@
                           (`{}` in the command marks where the test goes, else it is appended),
                           and say which failures exist on the base too. Appends to gauntlet.md;
                           exits 1 when a test passes on the base (the branch broke it)
+  oss suite <id> -- <command>
+                          gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
+                          and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
+                          stop the suite as soon as someone else opens a PR or claims the issue
+                          (exit 3). Appends the command, exit code and output tail to gauntlet.md
+                          and exits with the suite's code
   oss skip <id> "reason"  drop a package and record why
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
@@ -93,12 +99,14 @@ Environment:
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
+  OSS_SUITE_RECHECK  seconds between issue rechecks while `suite` runs. Default: 300.
 """
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -1331,6 +1339,27 @@ def our_history(led, repo):
     return "history our PRs here: " + ", ".join(parts)
 
 
+def open_mentions(owner, name, number):
+    """Open PRs whose body names the issue (#N or its URL): a PR that says "Fixes #7" without linking it."""
+    m = subprocess.run(["gh", "pr", "list", "-R", f"{owner}/{name}", "--state", "open", "--search", f"{number} in:body",
+                        "--json", "url,author,body"], text=True, capture_output=True)
+    try:
+        return [p for p in json.loads(m.stdout or "[]")
+                if re.search(rf"#{number}\b|/issues/{number}\b", p.get("body") or "")]
+    except ValueError:
+        return []
+
+
+def issue_blockers(ref):
+    """Who else holds the issue now: a list of reasons (empty when free), or None when GitHub can't be read
+    (a long suite must not stop on a network blip)."""
+    owner, name, number = parse_issue_ref(ref)
+    issue, _ = fetch_issue(owner, name, number)
+    if not issue:
+        return None
+    return issue_report(issue, open_mentions(owner, name, number), me(check=False))[2]
+
+
 def cmd_issue(ref):
     """Print whether the issue is free; exit 1 when someone else holds it, so a run can gate on it.
     Given a package id, also exit 1 when its clone is off the package branch or has uncommitted changes."""
@@ -1340,14 +1369,7 @@ def cmd_issue(ref):
     issue, err = fetch_issue(owner, name, number)
     if not issue:
         sys.exit(f"could not read {owner}/{name}#{number}: {err}")
-    m = subprocess.run(["gh", "pr", "list", "-R", f"{owner}/{name}", "--state", "open", "--search", f"{number} in:body",
-                        "--json", "url,author,body"], text=True, capture_output=True)
-    try:
-        mentions = [p for p in json.loads(m.stdout or "[]")
-                    if re.search(rf"#{number}\b|/issues/{number}\b", p.get("body") or "")]
-    except ValueError:
-        mentions = []
-    free, lines, blockers = issue_report(issue, mentions, me(check=False))
+    free, lines, blockers = issue_report(issue, open_mentions(owner, name, number), me(check=False))
     labels = ", ".join(l["name"] for l in issue["labels"]["nodes"]) or "no labels"
     print(f"{owner}/{name}#{number}  {issue['title']}\n{issue['state'].lower()}, opened {issue['createdAt'][:10]}, "
           f"{len(issue['comments']['nodes'])} comments, labels: {labels}")
@@ -2065,6 +2087,112 @@ def cmd_baseline(args):
         sys.exit(1)
 
 
+def _clock(seconds):
+    """Elapsed time for a suite run: 45 s, 13 min, 1.5 h."""
+    if seconds < 90:
+        return f"{seconds:.0f} s"
+    if seconds < 5400:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds / 3600:.1f} h"
+
+
+def _stop_group(proc):
+    """Stop the suite and everything it started (test runners fork workers), TERM first, KILL after 10 s."""
+    if proc.poll() is not None:
+        return
+    for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def cmd_suite(args):
+    """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
+    every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
+    Aletheore/Aletheore#1982 was free before a 13-minute serial suite and had PR #2002 when it ended."""
+    usage = "usage: oss suite <id> -- <command>"
+    if "--" not in args:
+        sys.exit(usage)
+    i = args.index("--")
+    head, cmd = args[:i], args[i + 1:]
+    if len(head) != 1 or not cmd:
+        sys.exit(usage)
+    cid = head[0]
+    meta = package_meta(cid)
+    if meta is None:
+        sys.exit(f"no package {cid} (contributions/{cid}/meta.json)")
+    if not meta.get("clone"):
+        sys.exit(f"contributions/{cid}/meta.json has no clone")
+    clone = os.path.join(HOME, meta["clone"])
+    if not os.path.isdir(clone):
+        sys.exit(f"the clone {meta['clone']} is missing")
+    ref = package_issue_ref(cid)
+    every = float(os.environ.get("OSS_SUITE_RECHECK", "300"))
+    log_path = os.path.join(HOME, "contributions", cid, "suite.log")
+    shown = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
+    started = time.time()
+    taken, checks, unreadable = None, 0, 0
+    previous = signal.signal(signal.SIGTERM, _interrupt)
+    with open(log_path, "w") as log:
+        proc = subprocess.Popen(cmd[0] if len(cmd) == 1 else cmd, shell=len(cmd) == 1, cwd=clone, stdout=log,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        print(f"suite running in {meta['clone']} (pid {proc.pid}), output in contributions/{cid}/suite.log"
+              + (f"; rechecking {ref} every {every:g} s" if ref else ""), flush=True)
+        try:
+            next_check = started + every
+            while proc.poll() is None:
+                time.sleep(min(1.0, max(0.05, every / 10)))
+                if ref and time.time() >= next_check and proc.poll() is None:
+                    next_check = time.time() + every
+                    checks += 1
+                    blockers = issue_blockers(ref)
+                    if blockers is None:
+                        unreadable += 1
+                        print(f"  {_clock(time.time() - started)}: could not read {ref}, "
+                              "the suite goes on", flush=True)
+                    elif blockers:
+                        taken = blockers
+                        _stop_group(proc)
+                    else:
+                        print(f"  {_clock(time.time() - started)}: {ref} still free",
+                              flush=True)
+        except KeyboardInterrupt:
+            _stop_group(proc)
+            raise
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+    code = proc.returncode
+    elapsed = _clock(time.time() - started)
+    with open(log_path) as f:
+        out = f.read()
+    block = [f"## Gate 2 - Suite (oss suite, {now()[:16].replace('T', ' ')} UTC)", "",
+             f"Command: `{shown}`", f"Ran {elapsed} in {meta['clone']}; full output in contributions/{cid}/suite.log"]
+    if ref:
+        block.append(f"Issue {ref} rechecked {checks} times while it ran"
+                     + (f" ({unreadable} could not be read)" if unreadable else ""))
+    if taken:
+        block += ["", f"Stopped early: the issue was taken ({'; '.join(taken)})", ""]
+    else:
+        block += ["", "```", tail(out, 15), "```", "", f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
+    path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
+    sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
+    with open(path, "a") as f:
+        f.write(sep + "\n".join(block))
+    if taken:
+        print(f"stopped after {elapsed}: {ref} was taken: {'; '.join(taken)}")
+        sys.exit(3)
+    print(tail(out, 15))
+    print(f"suite exit {code} after {elapsed}; appended to contributions/{cid}/gauntlet.md")
+    if code:
+        sys.exit(code if 0 < code < 256 else 1)
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -2121,6 +2249,8 @@ def main(argv):
         cmd_baseline(a[1:])
     elif c == "reproduce":
         cmd_reproduce(a[1:])
+    elif c == "suite":
+        cmd_suite(a[1:])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

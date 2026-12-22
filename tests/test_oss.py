@@ -783,6 +783,71 @@ class Baseline(OssTest):
         self.assertEqual(self.read(self.gauntlet), "all green\n")
 
 
+class Suite(OssTest):
+    """2026-12-21: Aletheore/Aletheore#1982 was free before a 13-minute suite and had PR #2002 when it ended.
+    `oss suite` rechecks the issue while the suite runs and stops it once someone else takes the issue."""
+
+    def setUp(self):
+        super().setUp()
+        self.package("a", issue=7)
+        self.env["OSS_SUITE_RECHECK"] = "0.2"
+        self.gauntlet = os.path.join(self.home, "contributions", "a", "gauntlet.md")
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def answer(self, detail):
+        self.rules([["api graphql", detail, 0], ["pr list -R o/r", "[]", 0]])
+
+    def test_a_green_suite_on_a_free_issue(self):
+        self.answer(issue_detail())
+        r = self.oss("suite", "a", "--", "sleep 0.7; echo '12 passed'")
+        self.assertIn("o/r#7 still free", r.stdout)
+        self.assertIn("suite exit 0", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("## Gate 2 - Suite (oss suite", g)
+        self.assertIn("Command: `sleep 0.7; echo '12 passed'`", g)
+        self.assertIn("12 passed", g)
+        self.assertIn("Result: exit 0, pass", g)
+        self.assertRegex(g, r"Issue o/r#7 rechecked [1-9]\d* times")
+        self.assertIn("12 passed", self.read(os.path.join(self.home, "contributions", "a", "suite.log")))
+
+    def test_the_suite_runs_in_the_clone_and_keeps_its_exit_code(self):
+        self.answer(issue_detail())
+        r = self.oss("suite", "a", "--", "test", "-f", "lib.py", ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.oss("suite", "a", "--", "echo boom; exit 4", ok=False)
+        self.assertEqual(r.returncode, 4)
+        self.assertIn("Result: exit 4, fail", self.read(self.gauntlet))
+
+    def test_a_taken_issue_stops_the_suite_and_its_children(self):
+        self.answer(issue_detail(closing=[("https://x/pull/2002", "OPEN", "bob")]))
+        marker = os.path.join(self.home, "child-alive")
+        started = time.time()
+        r = self.oss("suite", "a", "--", f"(sleep 3; touch {marker}) & sleep 30", ok=False)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertLess(time.time() - started, 15)
+        self.assertIn("was taken: open PR https://x/pull/2002", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("Stopped early: the issue was taken (open PR https://x/pull/2002)", g)
+        self.assertNotIn("Result:", g)
+        time.sleep(3.5)
+        self.assertFalse(os.path.exists(marker), "a child of the suite outlived it")
+
+    def test_an_unreadable_issue_does_not_stop_the_suite(self):
+        self.rules([["api graphql", "HTTP 502", 1], ["pr list -R o/r", "[]", 0]])
+        r = self.oss("suite", "a", "--", "sleep 0.7")
+        self.assertIn("could not read o/r#7, the suite goes on", r.stdout)
+        self.assertIn("could not be read", self.read(self.gauntlet))
+
+    def test_usage_and_unknown_package(self):
+        r = self.oss("suite", "a", ok=False)
+        self.assertIn("usage: oss suite", r.stderr)
+        r = self.oss("suite", "nope", "--", "true", ok=False)
+        self.assertIn("no package nope", r.stderr)
+
+
 class ClaSigned(OssTest):
     """2026-12-20: uber-go/nilaway#595 stayed `ready` only for the Uber CLA. Once the owner signed a CLA,
     interests.yaml lists it and packages there stop waiting."""
