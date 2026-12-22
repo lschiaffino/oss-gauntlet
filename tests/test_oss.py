@@ -185,6 +185,22 @@ class AddAndStatus(OssTest):
         out = json.loads(self.oss("status", "--json").stdout)
         self.assertEqual((out["open_prs"], out["max_open"], out["entries"]), (1, 12, entries))
 
+    def test_status_lists_package_dirs_missing_from_the_ledger(self):
+        self.oss("add", self.package("a"))
+        self.package("b", checkout=False)
+        os.makedirs(os.path.join(self.home, "contributions", "c"))
+        out = self.oss("status").stdout
+        self.assertIn("not in the ledger", out)
+        self.assertIn("contributions/b: gauntlet.md, meta.json", out)
+        self.assertIn("contributions/c: empty", out)
+        self.assertNotIn("contributions/a:", out)
+        loose = json.loads(self.oss("status", "--json").stdout)["unregistered"]
+        self.assertEqual([p["id"] for p in loose], ["b", "c"])
+
+    def test_status_says_nothing_when_every_package_is_registered(self):
+        self.oss("add", self.package("a"))
+        self.assertNotIn("not in the ledger", self.oss("status").stdout)
+
     def test_status_json_on_an_empty_ledger(self):
         self.assertEqual(json.loads(self.oss("status", "--json").stdout)["entries"], [])
 
@@ -2254,6 +2270,18 @@ class Policy(OssTest):
         out = self.run_policy({"AGENTS.md": "# Agents\n\nAgents must not edit files in dist/.\n"
                                             "Do not run the e2e suite, agents should never touch the lockfile.\n"}).stdout
         self.assertIn("no AI restriction found", out)
+
+    def test_an_ai_domain_is_not_ai(self):
+        # 2026-12-22: a README row about the product's API ("connects to wss://api.vuilabs.ai/v1/...
+        # using X-API-Key on your backend (never exposed to browsers)") read as an AI restriction
+        out = self.run_policy({"README.md": "Connect to `wss://api.vuilabs.ai/v1/stream` with a key that is never exposed.\n"
+                                            "Docs at https://example.ai/docs, never share your token.\n"
+                                            "Mail team@vendor.ai, do not send secrets.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
+    def test_ai_next_to_a_domain_is_still_ai(self):
+        out = self.run_policy({"CONTRIBUTING.md": "See example.ai. AI-generated pull requests will be closed.\n"}).stdout
+        self.assertIn("ai-restriction       CONTRIBUTING.md:1", out)
 
     def test_agents_opening_prs_is_still_a_ban(self):
         out = self.run_policy({"CONTRIBUTING.md": "Agents must not open pull requests.\n"

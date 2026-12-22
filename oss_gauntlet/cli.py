@@ -408,10 +408,26 @@ def cooldown_until(led, repo):
     return until if until > datetime.now(timezone.utc) else None
 
 
+def unregistered_packages(led):
+    """Package dirs under contributions/ that no ledger entry points to: work an interrupted run left."""
+    root = os.path.join(HOME, "contributions")
+    if not os.path.isdir(root):
+        return []
+    known = {e["id"] for e in led["entries"]} | {os.path.basename(e.get("dir") or "") for e in led["entries"]}
+    found = []
+    for name in sorted(os.listdir(root)):
+        d = os.path.join(root, name)
+        if name in known or name.startswith(".") or not os.path.isdir(d):
+            continue
+        found.append({"id": name, "files": sorted(f for f in os.listdir(d) if not f.startswith("."))})
+    return found
+
+
 def cmd_status(led, as_json=False):
+    loose = unregistered_packages(led)
     if as_json:
-        json.dump({"open_prs": len(open_prs(led)), "max_open": MAX_OPEN, "entries": led["entries"]},
-                  sys.stdout, indent=2, ensure_ascii=False)
+        json.dump({"open_prs": len(open_prs(led)), "max_open": MAX_OPEN, "entries": led["entries"],
+                   "unregistered": loose}, sys.stdout, indent=2, ensure_ascii=False)
         print()
         return
     if not led["entries"]:
@@ -419,6 +435,10 @@ def cmd_status(led, as_json=False):
     for e in led["entries"]:
         print(f"{e['status']:15} {e['id']:45} {e.get('pr_url') or e.get('issue_url', '')}")
     print(f"\nopen PRs: {len(open_prs(led))}/{MAX_OPEN}")
+    if loose:
+        print("\nnot in the ledger (an interrupted run? finish its gauntlet and `oss add` it, or remove the dir):")
+        for p in loose:
+            print(f"  contributions/{p['id']}: {', '.join(p['files']) or 'empty'}")
 
 
 def cmd_add(led, path):
@@ -1483,7 +1503,9 @@ POLICY_FILES = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING
                 "CODE_OF_CONDUCT.md", ".github/CODE_OF_CONDUCT.md", "README.md"]
 ORG_POLICY_FILES = ["CONTRIBUTING.md", "AI_POLICY.md", "AGENTS.md", "PULL_REQUEST_TEMPLATE.md", "CODE_OF_CONDUCT.md"]
 _BAN = r"(not (be )?(allowed|accepted|permitted)|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
-_AI = r"\b(AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b|generative|machine[- ]generated|vibe[- ]cod)"
+# "AI" as a word, but not the .ai of a domain or mail address ("wss://api.vuilabs.ai/v1" in a README
+# row about the product's API read as an AI ban on 2026-12-22)
+_AI = r"\b((?<![\w-]\.)AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b|generative|machine[- ]generated|vibe[- ]cod)"
 # "agent" alone is how AGENTS.md talks to its reader ("Agents must not edit dist/"): only a policy when the agent
 # is the one opening the PR / issue / contribution.
 _AGENT_CONTRIB = (r"\b(agents?|agentic|bots?)\b.{0,40}\b(open|submit|send|creat|author|mak)\w*\b.{0,20}"
