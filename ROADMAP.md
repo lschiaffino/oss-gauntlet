@@ -25,7 +25,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss ship` of a follow-up fetches the fork's PR branch first and stops, pushing and posting nothing, when it has commits the clone lacks (2026-12-21: msoedov approved agentic_security#553, asked for a rebase and then merged main into our branch himself; our local merge hit a non-fast-forward push and `ship` only said the push failed)
 - [x] `oss baseline`: also link the repo's own venvs with other names (`.venv-*`, ex. `.venv-agent` that vllm-project/semantic-router's pre-commit hooks need, 2026-12-21) into the temporary worktree, read from `.gitignore`d dirs at the clone root
 - [x] `oss reproduce`: accept a non-test check for config-only fixes and say so in gauntlet.md (2026-12-21: the semantic-router#9523 `.gitignore` fix was reproduced with a hand-written `git check-ignore` shell line, which also left a stray file in the clone root)
-- [ ] `oss policy`: a ban on co-author trailers or on naming the tool (rule 5 needs both) ends with "blocklist the repo" and the exact `oss blocklist add` line, like the AI-restriction verdict (2026-12-21: ai-openshell/openshell and cadence-workflow/cadence only printed "read the lines above")
+- [x] `oss policy`: a ban on co-author trailers or on naming the tool (rule 5 needs both) ends with "blocklist the repo" and the exact `oss blocklist add` line, like the AI-restriction verdict (2026-12-21: ai-openshell/openshell and cadence-workflow/cadence only printed "read the lines above")
 
 ## Finding work
 

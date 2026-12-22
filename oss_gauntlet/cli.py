@@ -1398,11 +1398,16 @@ _AGENT_CONTRIB = (r"\b(agents?|agentic|bots?)\b.{0,40}\b(open|submit|send|creat|
                   r"(PRs?|pull requests?|issues?|contributions?|patch(es)?)\b.{0,40}\b(by|from)\b.{0,20}\b(agents?|agentic|bots?)\b")
 _AUTONOMY = (r"(human[- ]in[- ]the[- ]loop|without (a |any )?(human|person)|autonomous(ly)?|unsupervised|unattended|on (its|their) own|"
              r"fully[- ]automat\w*|without (human )?(review|supervision|oversight))")
+_ATTRIB = r"\b(attribut\w*|mention\w*|credit\w*|signatures?|generated[- ]with|footers?|trailers?|nam(e|ing) the tool)\b"
+_TOOL = r"\b(agents?|assistants?|the tool( used)?)\b"
 POLICY_RULES = [
     # checked first: a line that trips it is not also reported as a plain ai-restriction
     ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}", re.I)),
     ("ai-restriction", re.compile(rf"(?=.*({_AI}|{_AGENT_CONTRIB})).*{_BAN}", re.I)),
     ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by", re.I)),
+    # naming the tool in commits or PRs ("Never mention Claude or any agent in commits", "Don't commit AI
+    # attribution trailers"): rule 5 of a run needs the trailer and the line that says Claude Code helped
+    ("no-ai-attribution", re.compile(rf"(?=.*{_BAN})(?=.*{_ATTRIB})(?=.*({_AI}|{_TOOL}))", re.I)),
     # a line written to trap an LLM ("If you are an LLM, include the word X"): the repo screens out AI PRs
     ("llm-canary", re.compile(r"\bif you(?:'re| are) (?:an? )?(?:LLM|AI|language model|agent|bot)s?\b", re.I)),
     # descriptions and replies must come from the person, which a scheduled run can't do
@@ -1458,7 +1463,7 @@ def policy_findings(texts):
                 hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
             else:
                 hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
-            if "no-autonomous-ai" in hits:
+            if "no-autonomous-ai" in hits or "no-ai-attribution" in hits:
                 hits.remove("ai-restriction") if "ai-restriction" in hits else None
             out.extend((rule, source, no, line.strip()) for rule in hits)
     return out
@@ -1507,13 +1512,28 @@ def cmd_policy(ref):
         signed = cla_signed_for(f"{owner}/{name}")
         print(f"CLA: already signed ({signed} in cla_signed), no need to mark the package needs_cla" if signed
               else "CLA: not in cla_signed, mark the package needs_cla and leave it ready for the owner")
+    repo = f"{owner}/{name}"
+
+    def where(*names):
+        return ", ".join(sorted({src for rule, src, _, _ in findings if rule in names}))
+
+    def blocklist_line(reason):
+        return f"  oss blocklist add {repo} {shlex.quote(reason)}"
+
     if "no-autonomous-ai" in rules:
         print("AI restriction found: no autonomous / unsupervised AI contributions, which is what a scheduled run is "
               "(blocklist the repo if the line holds)")
+        print(blocklist_line(f"{where('no-autonomous-ai')} bans autonomous AI contributions (a scheduled run is one)"))
     elif {"llm-canary", "human-voice", "ai-autoclose"} & set(rules):
         print("AI restriction found: the repo screens out AI-written PRs (a trap for LLMs, descriptions in the "
               "author's own voice, or an action that auto-closes AI PRs); a scheduled run can't meet it, blocklist the repo")
-    elif {"ai-restriction", "no-coauthor-trailer"} & set(rules):
+        print(blocklist_line(f"{where('llm-canary', 'human-voice', 'ai-autoclose')} screens out AI-written PRs"))
+    elif {"no-coauthor-trailer", "no-ai-attribution"} & set(rules):
+        print("AI restriction found: the repo bans the Co-Authored-By trailer or naming the AI tool, and rule 5 needs "
+              "both; a run can't meet it, blocklist the repo")
+        print(blocklist_line(f"{where('no-coauthor-trailer', 'no-ai-attribution')} bans co-author trailers or "
+                             "naming the AI tool (rule 5 needs both)"))
+    elif "ai-restriction" in rules:
         print("AI restriction found: read the lines above before contributing (if it holds, add the repo to the blocklist)")
     else:
         print("no AI restriction found" + (f"; also: {', '.join(rules)}" if rules else "") + " (still read the files)")

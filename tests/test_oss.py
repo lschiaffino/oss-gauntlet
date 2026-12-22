@@ -2098,9 +2098,31 @@ class Policy(OssTest):
         self.assertIn("no-coauthor-trailer", out)
         self.assertIn("AI restriction found", out)
 
+    def test_a_ban_on_naming_the_tool_ends_with_the_blocklist_line(self):
+        # 2026-12-21: ai-openshell/openshell and cadence-workflow/cadence only printed "read the lines above"
+        for line in ("Never mention Claude or any agent in commits and PRs.",
+                     "Do not mention co-authored-by or the tool used for the commit or the PR.",
+                     "- Don't commit AI attribution trailers.",
+                     "Do not add a 'Generated with' footer from your assistant."):
+            out = self.run_policy({"AGENTS.md": "# Agents\n" + line + "\n"}).stdout
+            self.assertRegex(out, r"(no-ai-attribution|no-coauthor-trailer) +AGENTS.md:2", line)
+            self.assertNotIn("ai-restriction       AGENTS.md", out, line)
+            self.assertIn("rule 5 needs both; a run can't meet it, blocklist the repo", out, line)
+            self.assertIn("  oss blocklist add o/r 'AGENTS.md bans co-author trailers or naming the AI tool "
+                          "(rule 5 needs both)'", out, line)
+
+    def test_other_blocklist_verdicts_print_the_line_and_mentions_alone_do_not(self):
+        out = self.run_policy({"CONTRIBUTING.md": "AI PRs opened autonomously without human review will be closed.\n"}).stdout
+        self.assertIn("  oss blocklist add o/r 'CONTRIBUTING.md bans autonomous AI contributions", out)
+        out = self.run_policy({"CONTRIBUTING.md": "Mention the issue number in the PR title.\n"
+                                                  "Agents: run the linter before committing.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+        self.assertNotIn("oss blocklist add", out)
+
     def test_reads_the_org_defaults_too(self):
         out = self.run_policy({}, {"CONTRIBUTING.md": "Do not include AI signatures in commits.\n"}).stdout
-        self.assertIn("ai-restriction       o/.github:CONTRIBUTING.md:1", out)
+        self.assertIn("no-ai-attribution    o/.github:CONTRIBUTING.md:1", out)
+        self.assertIn("oss blocklist add o/r 'o/.github:CONTRIBUTING.md bans", out)
 
     def test_reports_claim_first_cla_and_dco_without_calling_them_ai_bans(self):
         out = self.run_policy({"CONTRIBUTING.md": "Comment on the issue and wait until a maintainer assigns it.\n"
