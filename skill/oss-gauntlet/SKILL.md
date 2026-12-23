@@ -34,7 +34,7 @@ cd "$OSS_HOME" && bin/oss sync && bin/oss status
 For each shipped PR with unanswered review comments or failing CI:
 read every comment, make the requested changes in its clone on the same branch, rerun the
 full gauntlet (Step 4), commit (no force-push), write `contributions/<id>/followup.md`
-(the reply to post: short, thanks, what changed) and set status `followup-ready` in the ledger.
+(the reply to post: short, thanks, what changed) and run `bin/oss followup <id>`, which sets status `followup-ready`.
 If a maintainer asked something we can't settle (design choice), write the question for
 the human in the report instead of guessing.
 

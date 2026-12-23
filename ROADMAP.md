@@ -69,6 +69,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `reproduce`, `baseline` and `suite`: output that isn't UTF-8 no longer crashes the gate; the bad bytes show as U+FFFD (2026-12-22: bield's Go tests on macOS print a file name with a `\xff` byte and all three died with a traceback)
 - [x] `oss blocklist add`: quote a reason a YAML parser would misread (`: ` inside, a leading `[`, a trailing `:`), and read the quotes back (2026-12-23: a reason written as `reason: AI Usage Policy: ...` left the home's interests.yaml unreadable by any YAML parser)
 - [x] `sync`: a Vercel deploy that waits for a maintainer to authorize the fork is not a failing check; it prints as a wait, not a follow-up (2026-12-23: all-contributors/app#823 was flagged "needs follow-up: failing Vercel", and the status only linked to Vercel's authorize page)
+- [x] `oss followup <id>`: mark a shipped PR's follow-up ready only when `followup.md` is written, the clone is clean on the PR branch and has commits the fork doesn't (2026-12-23: the all-contributors#823 follow-up was set to `followup-ready` by editing ledger.json by hand)
 
 ## Setup
 

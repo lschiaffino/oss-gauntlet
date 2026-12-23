@@ -39,6 +39,8 @@
                           stop the suite as soon as someone else opens a PR or claims the issue
                           (exit 3). Appends the command, exit code and output tail to gauntlet.md
                           and exits with the suite's code
+  oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
+                          clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
@@ -2489,6 +2491,31 @@ def cmd_suite(args):
         sys.exit(code if 0 < code < 256 else 1)
 
 
+def cmd_followup(led, cid):
+    """Mark a shipped PR's follow-up as ready to publish, once the work is really there: followup.md
+    written, the clone clean on the PR branch and at least one commit the fork's branch doesn't have.
+    Until 2026-12-23 runs set the status by editing ledger.json by hand."""
+    e = find(led, cid)
+    if e.get("status") != "shipped" or not e.get("pr_url"):
+        sys.exit(f"{cid} is {e.get('status')}: only a shipped PR takes a follow-up")
+    reply = os.path.join(HOME, e["dir"], "followup.md")
+    if not os.path.exists(reply) or not open(reply).read().strip():
+        sys.exit(f"write {e['dir']}/followup.md first: the reply ship posts on the PR")
+    problem = clone_problem(e)
+    if problem:
+        sys.exit(f"{problem}: commit the follow-up on {e.get('branch')} first")
+    clone = os.path.join(HOME, e["clone"])
+    r = subprocess.run(["git", "rev-list", "--count", f"fork/{e['branch']}..HEAD"], cwd=clone, text=True,
+                       capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"no fork/{e['branch']} in {e['clone']}: can't tell what the PR already has")
+    if int(r.stdout.strip() or 0) == 0:
+        sys.exit(f"{e['clone']} has no commit the PR doesn't have yet: nothing to follow up with")
+    e["status"] = "followup-ready"
+    save(led)
+    print(f"{cid} followup-ready: {r.stdout.strip()} new commit(s); publish with oss ship {cid}")
+
+
 def cmd_skip(led, cid, reason):
     e = find(led, cid)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
@@ -2547,6 +2574,8 @@ def main(argv):
         cmd_reproduce(a[1:])
     elif c == "suite":
         cmd_suite(a[1:])
+    elif c == "followup" and len(a) > 1:
+        cmd_followup(led, a[1])
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:

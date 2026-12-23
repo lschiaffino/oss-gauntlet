@@ -54,7 +54,7 @@ Runs may add a free-text `note` by hand (why something stayed `ready`, for examp
 | `ready` | passed the gauntlet, not published | `oss add` |
 | `shipped` | PR open upstream, waiting for review | `oss ship`, or a pushed follow-up |
 | `commented` | proposal comment posted on the issue | `oss ship` of a `comment` |
-| `followup-ready` | review changes done in the clone and gauntleted again, reply in `followup.md`, not pushed yet | set by the run |
+| `followup-ready` | review changes done in the clone and gauntleted again, reply in `followup.md`, not pushed yet | `oss followup <id>` |
 | `merged` | upstream merged the PR | `oss sync` |
 | `closed` | upstream closed it without merge (RULES.md then blocklists the repo for 6 months) | `oss sync` |
 | `skipped` | never shipped: the issue was taken, or the run gave up on it before the gates | `oss skip`, `oss sync` |

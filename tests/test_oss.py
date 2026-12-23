@@ -1817,6 +1817,48 @@ class Show(OssTest):
         self.assertNotEqual(self.oss("show", "nope", ok=False).returncode, 0)
 
 
+class Followup(OssTest):
+    git = Show.git
+    make_clone = Show.make_clone
+
+    def setup_shipped(self, reply="Thanks, done.\n"):
+        clone = self.make_clone()
+        self.git("checkout", "-q", "fix/1", cwd=clone)
+        fork = os.path.join(self.home, "fork.git")
+        self.git("init", "-q", "--bare", fork, cwd=self.home)
+        self.git("remote", "add", "fork", fork, cwd=clone)
+        self.git("push", "-q", "fork", "fix/1", cwd=clone)
+        self.oss("add", self.package("a", issue_url="https://github.com/o/r/issues/1"))
+        led = self.ledger()
+        led["entries"][0].update(status="shipped", pr_url="https://github.com/o/r/pull/2")
+        self.write_ledger(led["entries"])
+        if reply is not None:
+            with open(os.path.join(self.home, "contributions", "a", "followup.md"), "w") as f:
+                f.write(reply)
+        return clone
+
+    def test_marks_followup_ready_once_a_new_commit_is_on_the_branch(self):
+        clone = self.setup_shipped()
+        r = self.oss("followup", "a", ok=False)
+        self.assertIn("no commit the PR doesn't have yet", r.stderr)
+        self.assertEqual(self.ledger()["entries"][0]["status"], "shipped")
+
+        with open(os.path.join(clone, "lib.py"), "a") as f:
+            f.write("# review\n")
+        self.assertIn("uncommitted", self.oss("followup", "a", ok=False).stderr)
+        self.git("commit", "-q", "-am", "Address review", cwd=clone)
+        self.assertIn("a followup-ready: 1 new commit(s)", self.oss("followup", "a").stdout)
+        self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
+
+    def test_needs_the_reply_and_a_shipped_pr(self):
+        self.setup_shipped(reply="  \n")
+        self.assertIn("write contributions/a/followup.md first", self.oss("followup", "a", ok=False).stderr)
+        led = self.ledger()
+        led["entries"][0]["status"] = "merged"
+        self.write_ledger(led["entries"])
+        self.assertIn("only a shipped PR takes a follow-up", self.oss("followup", "a", ok=False).stderr)
+
+
 class Schedule(unittest.TestCase):
     """scheduled/run_daily.sh is what launchd, systemd or cron start. claude is a fake that logs its arguments."""
 
