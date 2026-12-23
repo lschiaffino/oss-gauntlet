@@ -1391,6 +1391,12 @@ CLAIM_FIRST = re.compile(r"\b(comment|reply|write|type|post)\b[^.\n]{0,20}`?/(cl
                          r"\b(get|be|being) (it )?assigned (first|before)[^.\n]*|"
                          r"\bwait (to be|until (you are|you're)) assigned[^.\n]*|"
                          r"\bask(ed)? to be assigned (first|before)[^.\n]*|"
+                         # kornia/kornia-rs (2026-12-23), in a github-actions comment: "ask here to be assigned, with
+                         # a short plan, and wait until a core maintainer or their agent assigns the issue to you; a PR
+                         # for an issue that is not assigned to its author is closed automatically"
+                         r"\bask (here |in this issue |below )?to be assigned\b[^.\n]*|"
+                         r"\bwait until\b[^.\n;]{0,50}\bassigns?\b[^.\n]*|"
+                         r"\b(PR|pull request)s? (for|on) an? (issue|ticket) (that is |that's )?not assigned\b[^.\n]*|"
                          r"\b(comment|reply) (here )?to (claim|be assigned|get assigned)[^.\n]*|"
                          r"\bclaim (it|this|this issue) (here |first |in a comment )?(and|before|to get)[^.\n]*|"
                          r"\bcoment(e|a|á)\b[^.\n]{0,20}(eu pego|yo lo tomo)[^.\n]*|"
@@ -1438,7 +1444,9 @@ def issue_report(issue, open_mentions, login, now_=None):
         if when < since or who.lower() == login:
             continue
         body = (c.get("body") or "").translate(APOSTROPHES)
-        if c is opening and CLAIM_FIRST.search(body):
+        # The rule is the maintainers' own words: in the issue, or posted by a bot of the repo (kornia's
+        # github-actions comment on every issue). The same words from anyone else are not a rule.
+        if (c is opening or is_bot(who)) and CLAIM_FIRST.search(body):
             lines.append(f"note    claim first: \"{CLAIM_FIRST.search(body).group(0).strip()}\"")
             body = CLAIM_FIRST.sub("", body)
         held = RESERVED.search(body)

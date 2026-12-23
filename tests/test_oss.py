@@ -2054,6 +2054,19 @@ class Issue(OssTest):
             self.assertIn("note    claim first: ", out)
             self.assertNotIn("claimed by", out)
 
+    def test_a_claim_first_rule_posted_by_a_bot_is_a_note(self):
+        # kornia/kornia-rs#1900 (2026-12-23) read as free: the rule was in a github-actions comment, not the issue
+        rule = ("If you want to work on this, ask here to be assigned, with a short plan, and wait until a core "
+                "maintainer or their agent assigns the issue to you; a PR for an issue that is not assigned to its "
+                "author is closed automatically.")
+        out = self.run_issue(issue_detail(comments=[("github-actions", 1, rule)]))
+        self.assertIn("note    claim first: \"ask here to be assigned", out)
+        self.assertTrue(out.endswith("free\n"), out)
+        for part in ("Please wait until a maintainer assigns it.", "A PR for an issue that is not assigned is closed."):
+            self.assertIn("note    claim first", self.run_issue(issue_detail(comments=[("ci-bot", 1, part)])), part)
+        # the same words from a person are not the repo's rule
+        self.assertNotIn("claim first", self.run_issue(issue_detail(comments=[("zed", 1, rule)])))
+
     def test_a_claim_after_the_instruction_still_counts(self):
         out = self.run_issue(issue_detail(body="Comment `/claim` here to get assigned.",
                                           comments=[("zed", 1, "/claim")]))
