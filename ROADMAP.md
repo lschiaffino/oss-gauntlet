@@ -68,6 +68,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss brake`: read the complaints too. `sync` records comments and reviews from people that read like a complaint about spam, AI-made PRs or quality, and `brake` trips on one from the last 7 days and prints the words (2026-12-22: every run still printed "read the PR threads" and nobody did)
 - [x] `reproduce`, `baseline` and `suite`: output that isn't UTF-8 no longer crashes the gate; the bad bytes show as U+FFFD (2026-12-22: bield's Go tests on macOS print a file name with a `\xff` byte and all three died with a traceback)
 - [x] `oss blocklist add`: quote a reason a YAML parser would misread (`: ` inside, a leading `[`, a trailing `:`), and read the quotes back (2026-12-23: a reason written as `reason: AI Usage Policy: ...` left the home's interests.yaml unreadable by any YAML parser)
+- [x] `sync`: a Vercel deploy that waits for a maintainer to authorize the fork is not a failing check; it prints as a wait, not a follow-up (2026-12-23: all-contributors/app#823 was flagged "needs follow-up: failing Vercel", and the status only linked to Vercel's authorize page)
 
 ## Setup
 

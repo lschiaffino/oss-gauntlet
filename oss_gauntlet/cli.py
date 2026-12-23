@@ -756,11 +756,26 @@ def is_queue_check(c):
     return bool(re.match(r"Rule: .+ \(queue\)$", name)) or "dashboard.mergify.com" in url
 
 
+def is_auth_gate(c):
+    """A deploy check that never ran because the PR comes from a fork: Vercel posts a red status
+    whose link is its "authorize" page until a member of the team lets it deploy. Only the
+    maintainers can clear it, so it isn't the PR's fault."""
+    url = c.get("detailsUrl") or c.get("targetUrl") or ""
+    return bool(re.match(r"https://vercel\.com/git/authorize\b", url))
+
+
 def failing_checks(rollup):
     """Names of the red entries in a PR's statusCheckRollup: check runs (name, conclusion) and
     commit statuses (context, state), which CI services like Netlify, Vercel or CircleCI post.
-    Merge-queue checks are left out: see queue_failures."""
-    return [c.get("name") or c.get("context") for c in rollup or [] if is_red(c) and not is_queue_check(c)]
+    Merge-queue checks and deploys waiting for authorization are left out: see queue_failures
+    and auth_waits."""
+    return [c.get("name") or c.get("context") for c in rollup or []
+            if is_red(c) and not is_queue_check(c) and not is_auth_gate(c)]
+
+
+def auth_waits(rollup):
+    """Names of the red deploy checks that wait for a maintainer to authorize the fork."""
+    return [c.get("name") or c.get("context") for c in rollup or [] if is_red(c) and is_auth_gate(c)]
 
 
 def queue_failures(rollup):
@@ -902,6 +917,7 @@ def cmd_sync(led):
             e["needs_followup"] = bool(new or failing or changes or other)
             e["failing_checks"] = failing
             e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
+            e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
             why = []
             if new:
                 who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
@@ -920,6 +936,8 @@ def cmd_sync(led):
             flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
         elif e["status"] == "shipped" and e.get("queue_failures"):
             flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
+        elif e["status"] == "shipped" and e.get("auth_waits"):
+            flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
         print(f"{e['status']:10} {e['pr_url']}{flag}")
     save(led)
 

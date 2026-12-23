@@ -1017,6 +1017,22 @@ class Sync(OssTest):
         self.assertEqual(self.ledger()["entries"][0]["failing_checks"],
                          ["ci/circleci: test", "netlify/deploy-preview"])
 
+    def test_sync_does_not_flag_a_deploy_waiting_for_authorization(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        checks = [{"__typename": "StatusContext", "context": "Vercel", "state": "FAILURE",
+                   "targetUrl": "https://vercel.com/git/authorize?team=T&slug=t&type=github"},
+                  {"name": "test", "conclusion": "SUCCESS"}]
+        self.rules([["pr view A", self.pr("OPEN", checks=checks), 0]])
+        out = self.oss("sync").stdout
+        e = self.ledger()["entries"][0]
+        self.assertNotIn("needs follow-up", out)
+        self.assertIn("A (Vercel waits for a maintainer to authorize the deploy)", out)
+        self.assertEqual((e["needs_followup"], e["failing_checks"], e["auth_waits"]), (False, [], ["Vercel"]))
+
+        checks[0]["targetUrl"] = "https://vercel.com/team/app/deployments/abc"
+        self.rules([["pr view A", self.pr("OPEN", checks=checks), 0]])
+        self.assertIn("A <- needs follow-up: failing Vercel", self.oss("sync").stdout)
+
     def test_sync_does_not_flag_checks_that_also_fail_on_the_base_branch(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         checks = [{"name": "lint", "conclusion": "FAILURE"}, {"name": "legacy", "conclusion": "FAILURE"}]
