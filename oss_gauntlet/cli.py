@@ -1290,6 +1290,18 @@ def cmd_search(led, args):
     stars = {r: m["stargazerCount"] for r, m in meta.items() if m}
     rows = sorted((i for i in found.values() if i["repo"] not in dropped),
                   key=lambda i: (-stars.get(i["repo"], 0), i["repo"].lower(), -i["number"]))
+    # An issue a maintainer left open after merging our PR for it shows up again (freescout#5974, 2026-12-23).
+    # Tagged, not hidden: an umbrella issue ("Complete TODOs", FreshRSS#7923) can take one PR per item.
+    sent = {}
+    for e in led["entries"]:
+        if e.get("status") in ("shipped", "merged", "closed", "followup-ready") and e.get("repo") and issue_number(e):
+            m = re.search(r"/pull/(\d+)", e.get("pr_url") or "")
+            label = f"{'open' if e['status'] in ('shipped', 'followup-ready') else e['status']}"
+            sent[(e["repo"].lower(), issue_number(e))] = f"[ours: {label}" + (f" #{m.group(1)}]" if m else "]")
+    for i in rows:
+        tag = sent.get((i["repo"].lower(), i["number"]))
+        if tag:
+            i["title"] = f"{tag} " + i["title"]
     taken = {}
     if check:
         login = me(check=False)

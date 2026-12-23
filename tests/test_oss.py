@@ -1313,6 +1313,18 @@ class Search(OssTest):
         self.assertIn("seed seed/one", r.stderr)
         self.assertNotIn("search 1/6", r.stdout)  # progress never mixes with the results
 
+    def test_issues_we_already_sent_a_pr_for_are_tagged(self):
+        # freescout#5974 (2026-12-23) was listed as a candidate again after our PR for it was merged
+        self.write_ledger([{"id": "x", "repo": "A/B", "issue": 1, "status": "merged",
+                            "pr_url": "https://github.com/a/b/pull/40"},
+                           {"id": "y", "repo": "a/b", "issue_url": "https://github.com/a/b/issues/2",
+                            "status": "skipped"}])
+        self.rules([["search issues", json.dumps([found("a/b", 1), found("a/b", 2)]), 0],
+                    ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
+        out = self.oss("search", "games").stdout
+        self.assertIn("[ours: merged #40] ", next(l for l in out.splitlines() if "a/b#1 " in l))
+        self.assertNotIn("[ours", next(l for l in out.splitlines() if "a/b#2 " in l))
+
     def test_a_network_failure_is_retried_once(self):
         self.env.update(FAKE_GH_FAIL_ONCE="search issues|" + os.path.join(self.home, "failed"))
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],

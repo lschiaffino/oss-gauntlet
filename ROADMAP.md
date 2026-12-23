@@ -55,7 +55,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss search`: retry a search once when GitHub can't be reached (2026-12-21: one `--fresh` language search died on `dial tcp ... operation timed out` and its issues were silently missing from the list)
 - [x] `oss search --check`: flag repos where fresh issues get PRs within the hour (several open PRs from different people created in the last hours), so a run prefers issues it can finish before someone else does (2026-12-21: Aletheore got 8 outside PRs between 13:10 and 13:20 UTC)
 - [x] `oss issue` / `search --check`: a claim-first rule posted by a bot of the repo ("ask here to be assigned ... a PR for an issue that is not assigned is closed automatically") is a note too (2026-12-23: kornia/kornia-rs#1900 read as free; the rule was in a github-actions comment, not the issue)
-- [ ] `oss search`: hide issues we already shipped or merged a PR for (2026-12-23: freescout-help-desk/freescout#5974 was listed again after our PR for it was merged, because the maintainer left the issue open)
+- [x] `oss search`: tag issues we already sent a PR for (`[ours: merged #N]`), not hide them, since an umbrella issue takes one PR per item (2026-12-23: freescout-help-desk/freescout#5974 was listed again after our PR for it was merged, because the maintainer left the issue open)
 
 ## Reporting
 
