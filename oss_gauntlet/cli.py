@@ -6,7 +6,8 @@
                           Never overwrites a file that already exists
   oss doctor              check the setup: gh signed in with the repo scope (delete_repo for
                           cleanup), git and claude on PATH, a valid ledger, RULES.md and
-                          interests.yaml in the home, the skill installed. Exits 1 on a failure
+                          interests.yaml in the home (warning on a blocklist line a YAML reader
+                          would cut or reject), the skill installed. Exits 1 on a failure
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
                           open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
@@ -304,6 +305,39 @@ def blocked_reason(repo, blocked):
 def blocked_entries():
     """The blocklist as {lowercased entry: reason}, ready for blocked_reason()."""
     return {r.lower(): why for r, why in blocklist().items()}
+
+
+def interests_problems():
+    """Lines of interests.yaml's blocklist that a reader would not take as written, as messages.
+
+    A plain value with ' #' loses the rest of the line (YAML reads a comment, and so does
+    blocklist()); one with ': ' or a leading YAML indicator makes the file unreadable to a YAML
+    library. A hand-edited entry is where these come from: `oss blocklist add` quotes its reasons.
+    """
+    ypath = os.path.join(HOME, "interests.yaml")
+    if not os.path.exists(ypath) or os.path.exists(os.path.join(HOME, "interests.json")):
+        return []
+    out, inside = [], False
+    with open(ypath) as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            if line.strip() and not line[0].isspace() and not line.startswith("#"):
+                inside = line.startswith("blocklist:")
+                continue
+            item = line.strip()
+            if not inside or not item or item.startswith("#"):
+                continue
+            key, sep, val = (item[2:] if item.startswith("- ") else item).partition(":")
+            val = val.strip()
+            if not sep or not val or val[0] in "\"'":
+                continue
+            if " #" in val:
+                out.append(f"interests.yaml:{n}: the {key.strip()} is cut at ' #' (read as a comment): "
+                           "quote it or reword it")
+            elif yaml_scalar(val) != val:
+                out.append(f"interests.yaml:{n}: the {key.strip()} needs quotes, a YAML parser can't read it "
+                           f"as written: {key.strip()}: {yaml_scalar(val)}")
+    return out
 
 
 def blocklist_add(repo, reason):
@@ -2029,6 +2063,8 @@ def cmd_doctor():
             report("ok", f"{name} in the home")
         else:
             report("fail", f"no {name} in the home (run `oss init`)")
+    for p in interests_problems():
+        report("warn", p)
     skill = os.path.join(os.path.expanduser("~"), ".claude", "skills", "oss-gauntlet", "SKILL.md")
     if os.path.exists(skill):
         report("ok", "skill installed in ~/.claude/skills/oss-gauntlet")

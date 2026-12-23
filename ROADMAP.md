@@ -75,6 +75,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] Package for `pipx install` with an `oss` entry point
 - [x] `oss ready <id>`: mark a draft PR ready for review once its CI is green (2026-12-19, F3-Nation asks the author to do it)
 - [x] `oss doctor`: warn when the `bash` on PATH is older than 4 (2026-12-22: macOS bash 3.2 failed lacs-project/sysknife's changelog and DCO scripts on `mapfile` and `${var,,}`, which looked like red gates until bash 5 was installed)
+- [x] `oss doctor`: warn on a blocklist line of interests.yaml that a reader would cut at ` #` or a YAML parser would reject, with the quoted fix (2026-12-23: a hand-written reason "cerro PR #8 ..." was read back as "cerro PR")
 
 ## Tests
 

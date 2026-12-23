@@ -2412,6 +2412,24 @@ class DoctorTest(OssTest):
         os.makedirs(d)
         open(os.path.join(d, "SKILL.md"), "w").close()
 
+    def test_warns_about_blocklist_lines_a_yaml_reader_would_misread(self):
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        with open(os.path.join(self.home, "interests.yaml"), "a") as f:
+            f.write("\nblocklist:  # repos we leave alone\n"
+                    "  - repo: a/b\n    reason: closed PR #8 without merge\n"
+                    "  - repo: c/d\n    reason: AI policy: no agents\n"
+                    "  - repo: e/f\n    reason: \"quoted: fine #1\"\n"
+                    "  # a comment: fine\n"
+                    "  - repo: g/h\n    since: 2026-12-23\n    reason: plain, fine\n"
+                    "languages_preferred: [Go]\n")
+        out = self.doctor()  # a warning, not a failure
+        warns = [l for l in out.splitlines() if "interests.yaml:" in l]
+        self.assertEqual(2, len(warns), out)
+        self.assertIn("the reason is cut at ' #'", warns[0])
+        self.assertIn('needs quotes, a YAML parser can\'t read it as written: reason: "AI policy: no agents"', warns[1])
+        self.assertTrue(all(l.startswith("warn") for l in warns))
+
     def test_a_good_setup_passes_and_warns_about_delete_repo(self):
         self.rules([["auth status", AUTH_OK, 0]])
         self.install_skill()
