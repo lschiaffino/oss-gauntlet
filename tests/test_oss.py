@@ -1517,11 +1517,39 @@ class Blocklist(OssTest):
         text = self.read("interests.yaml")
         today = datetime.now().strftime("%Y-%m-%d")
         self.assertIn(f"    reason: no AI\n  - repo: new/two\n    since: {today}\n"
-                      "    reason: AI_POLICY bans agents: see line 9\n\n# notes\nlanguages_preferred: [Go]\n", text)
+                      "    reason: \"AI_POLICY bans agents: see line 9\"\n\n# notes\nlanguages_preferred: [Go]\n", text)
         out = self.oss("blocklist").stdout
         self.assertIn("new/two", out)
         self.assertIn("AI_POLICY bans agents: see line 9", out)
         self.assertIn("old/one", out)
+
+    def test_a_reason_yaml_would_misread_is_quoted_and_read_back_as_typed(self):
+        self.write("interests.yaml", "blocklist:\n  - repo: old/one\n    reason: no AI\n")
+        reasons = {
+            "a/one": 'AI Usage Policy: the "Human Summary" must be human',
+            "a/two": "[policy] bans agents",
+            "a/three": "path: C:\\docs\\AI.md",
+            "a/six": "see C:\\docs\\AI.md",
+            "a/four": "ends in a colon:",
+            "a/five": "plain words, nothing odd",
+        }
+        for repo, reason in reasons.items():
+            self.oss("blocklist", "add", repo, reason)
+        text = self.read("interests.yaml")
+        self.assertIn('    reason: "AI Usage Policy: the \\"Human Summary\\" must be human"\n', text)
+        self.assertIn('    reason: "[policy] bans agents"\n', text)
+        self.assertIn('    reason: "path: C:\\\\docs\\\\AI.md"\n', text)
+        self.assertIn("    reason: see C:\\docs\\AI.md\n", text)  # a backslash is literal in a plain value
+        self.assertIn("    reason: plain words, nothing odd\n", text)
+        out = self.oss("blocklist").stdout
+        for reason in reasons.values():
+            self.assertIn(reason, out)
+        try:
+            import yaml
+        except ImportError:
+            return
+        parsed = {b["repo"]: b["reason"] for b in yaml.safe_load(text)["blocklist"]}
+        self.assertEqual(dict(reasons, **{"old/one": "no AI"}), parsed)
 
     def test_add_takes_a_whole_owner(self):
         self.write("interests.yaml", "blocklist: []\n")

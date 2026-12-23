@@ -190,6 +190,28 @@ def open_prs(led):
     return [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("type") == "pr"]
 
 
+def yaml_unquote(val):
+    """A one-line YAML scalar as text: quotes taken off, \\" and \\\\ read back in a double-quoted one."""
+    if len(val) > 1 and val[0] == val[-1] == '"':
+        return re.sub(r"\\(.)", r"\1", val[1:-1])
+    if len(val) > 1 and val[0] == val[-1] == "'":
+        return val[1:-1].replace("''", "'")
+    return val
+
+
+def yaml_scalar(text):
+    """text as a one-line YAML value: plain when a YAML parser reads it back unchanged, else double-quoted.
+
+    A plain value can't hold ": " or end in ":" (it would read as a mapping), nor start with a
+    character YAML gives a meaning to (a quote, a flow bracket, an anchor, a tag, a block marker).
+    """
+    plain = (text == text.strip() and ": " not in text and not text.endswith(":")
+             and text[0] not in "-?:,[]{}#&*!|>'\"%@`" and text.lower() not in ("null", "true", "false", "~", "yes", "no"))
+    if plain:
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def blocklist():
     """Repos in the blocklist of interests.yaml (or interests.json), as {repo: reason}.
 
@@ -218,9 +240,7 @@ def blocklist():
                 item = item[2:].strip()
                 cur = None
             key, _, val = item.partition(":")
-            val = val.strip()
-            if len(val) > 1 and val[0] == val[-1] and val[0] in "\"'":
-                val = val[1:-1]
+            val = yaml_unquote(val.strip())
             if key.strip() == "repo":
                 cur = val
                 out[cur] = ""
@@ -307,7 +327,7 @@ def blocklist_add(repo, reason):
     if " #" in reason or "\n" in reason:
         sys.exit("the reason can't hold a newline or ' #' (a YAML comment): reword it")
     lines = open(ypath).read().splitlines() if os.path.exists(ypath) else []
-    entry = [f"  - repo: {repo}", f"    since: {today}", f"    reason: {reason}"]
+    entry = [f"  - repo: {repo}", f"    since: {today}", f"    reason: {yaml_scalar(reason)}"]
     start = next((i for i, l in enumerate(lines) if l.startswith("blocklist:")), None)
     if start is None:
         lines += ([""] if lines and lines[-1].strip() else []) + ["blocklist:"] + entry
