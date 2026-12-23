@@ -760,14 +760,14 @@ class Baseline(OssTest):
         return out.count("worktree ")
 
     def test_pre_existing_failures_and_ones_the_branch_caused(self):
-        r = self.oss("baseline", "a", "x", "z", "--", "python3", "-c", "import lib; assert lib.{} == 1", ok=False)
+        r = self.oss("baseline", "a", "x", "z", "--", "python3", "-c", "import lib; assert lib.{} == 1 and not hasattr(lib, 'y')", ok=False)
         self.assertEqual(r.returncode, 1)
         self.assertIn("x: passes on the base (the branch broke it)", r.stdout)
         self.assertIn("z: fails on the base too", r.stdout)
         g = self.read(self.gauntlet)
         self.assertIn("## Baseline (oss baseline", g)
         self.assertIn("has no attribute 'z'", g)
-        self.assertIn("Result: 1 of 2 pre-existing; caused by the branch: x", g)
+        self.assertIn("Result: 1 of 2 not caused by the branch; caused by the branch: x", g)
         self.assertEqual(self.read(os.path.join(self.clone, "lib.py")), "x = 1\ny = 2\n")
         self.assertEqual(self.worktrees(), 1)
 
@@ -779,8 +779,8 @@ class Baseline(OssTest):
 
     def test_all_pre_existing_exits_0_and_runs_on_the_base_not_the_branch(self):
         r = self.oss("baseline", "a", "y", "--", "python3 -c 'import lib; lib.{}'")
-        self.assertIn("1 of 1 pre-existing", r.stdout)
-        self.assertIn("Result: 1 of 1 pre-existing\n", self.read(self.gauntlet))
+        self.assertIn("1 of 1 not caused by the branch", r.stdout)
+        self.assertIn("Result: 1 of 1 not caused by the branch\n", self.read(self.gauntlet))
         self.assertEqual(self.worktrees(), 1)
 
     def test_the_test_is_appended_and_dependency_dirs_are_linked(self):
@@ -788,7 +788,7 @@ class Baseline(OssTest):
         with open(os.path.join(self.clone, "node_modules", "dep.txt"), "w") as f:
             f.write("dep\n")
         r = self.oss("baseline", "a", "node_modules/dep.txt", "node_modules/none.txt", "--", "test -f", ok=False)
-        self.assertIn("node_modules/dep.txt: passes on the base", r.stdout)
+        self.assertIn("node_modules/dep.txt: passes alone on the base and on the branch", r.stdout)
         self.assertIn("node_modules/none.txt: fails on the base too", r.stdout)
         self.assertTrue(os.path.isfile(os.path.join(self.clone, "node_modules", "dep.txt")))
 
@@ -801,7 +801,7 @@ class Baseline(OssTest):
             with open(os.path.join(self.clone, d, "dep.txt"), "w") as f:
                 f.write("x\n")
         r = self.oss("baseline", "a", ".venv-agent/dep.txt", "venv-unignored/dep.txt", "--", "test -f", ok=False)
-        self.assertIn(".venv-agent/dep.txt: passes on the base", r.stdout)
+        self.assertIn(".venv-agent/dep.txt: passes alone on the base and on the branch", r.stdout)
         self.assertIn("venv-unignored/dep.txt: fails on the base too", r.stdout)
 
     def test_runs_tells_a_flaky_test_from_one_the_branch_broke(self):
@@ -814,13 +814,24 @@ class Baseline(OssTest):
         self.assertIn("flaky: passes on the base (the branch broke it); if it is timing-dependent, check with --runs 5", r.stdout)
 
         os.remove(counter)
-        r = self.oss("baseline", "a", "--runs", "4", "flaky", "ok", "--", flaky.replace("# {}", "|| test {} = ok"), ok=False)
+        r = self.oss("baseline", "a", "--runs", "4", "flaky", "ok", "--", flaky.replace("# {}", "|| test {} = ok && ! grep -q y lib.py"), ok=False)
         self.assertEqual(r.returncode, 1)
         self.assertIn("flaky: flaky on the base too (2 of 4 runs failed)", r.stdout)
         self.assertIn("ok: passes on the base (the branch broke it)\n", r.stdout)
         g = self.read(self.gauntlet)
         self.assertIn("`flaky`: exit 1, flaky on the base too (2 of 4 runs failed): pre-existing", g)
-        self.assertIn("Result: 1 of 2 pre-existing; caused by the branch: ok", g)
+        self.assertIn("Result: 1 of 2 not caused by the branch; caused by the branch: ok", g)
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_a_test_that_passes_alone_on_the_base_and_on_the_branch_is_not_blamed_on_the_branch(self):
+        """2026-12-23: a rocketmq-rust timing test failed once in the full `cargo test` and passed alone on main
+        and on the branch; baseline said "the branch broke it"."""
+        r = self.oss("baseline", "a", "--runs", "2", "x", "--", "python3", "-c", "import lib; assert lib.{} == 1")
+        self.assertIn("x: passes alone on the base and on the branch (flaky in the full run: rerun the suite)", r.stdout)
+        self.assertIn("on the branch, alone: python3 -c import lib; assert lib.x == 1 (2 runs)", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("flaky under load, not broken by the branch (rerun the suite)", g)
+        self.assertIn("Result: 1 of 1 not caused by the branch\n", g)
         self.assertEqual(self.worktrees(), 1)
 
     def test_usage_and_unknown_package(self):

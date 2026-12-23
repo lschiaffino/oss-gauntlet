@@ -31,8 +31,10 @@
                           temporary git worktree (never a stash in the clone), N runs per test
                           (default 1; a test that fails some of them is flaky on the base too),
                           (`{}` in the command marks where the test goes, else it is appended),
-                          and say which failures exist on the base too. Appends to gauntlet.md;
-                          exits 1 when a test passes every run on the base (the branch broke it)
+                          and say which failures exist on the base too. A test that passes on the
+                          base also runs alone on the branch: passing there too means it only fails
+                          under the full run's load. Appends to gauntlet.md; exits 1 when a test
+                          passes on the base and fails alone on the branch (the branch broke it)
   oss suite <id> -- <command>
                           gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
@@ -2350,37 +2352,52 @@ def cmd_baseline(args):
         subprocess.run(["git", "worktree", "prune"], cwd=clone, capture_output=True)
         signal.signal(signal.SIGTERM, previous)
 
+    # A test that passes on the base may fail on the branch only under the load of the full suite (2026-12-23:
+    # a rocketmq-rust timing test failed once in `cargo test` and passed alone on main and on the branch, and
+    # this said "the branch broke it"). So it runs alone on the branch too, in the clone, the same number of times.
+    alone = {}
+    for t, _, _, failed in results:
+        if failed == 0:
+            c = command(t)
+            print(f"on the branch, alone: {' '.join(c)}" + (f" ({runs} runs)" if runs > 1 else ""), flush=True)
+            alone[t] = sum(1 for _ in range(runs) if run_test(c, clone)[0] != 0)
+
     # One passing run on the base proves little for a timing-dependent test (2026-12-22: a reader test of
     # study8677/awesome-architecture failed 2 of 8 runs on main, and one lucky run read as "the branch broke it").
-    def verdict(failed):
+    def verdict(failed, t=None):
+        if failed == 0 and alone.get(t) == 0:
+            return ("passes alone on the base and on the branch: it fails only in the full run, so it is "
+                    "flaky under load, not broken by the branch (rerun the suite)")
         if failed == 0:
             return "passes on the base: the branch broke it" + ("" if runs > 1 else " (or it is flaky: try --runs 5)")
         if failed < runs:
             return f"flaky on the base too ({failed} of {runs} runs failed): pre-existing"
         return "fails on the base too: pre-existing"
 
-    broke = [t for t, _, _, failed in results if failed == 0]
+    broke = [t for t, _, _, failed in results if failed == 0 and alone.get(t) != 0]
     block = [f"## Baseline (oss baseline, {now()[:16].replace('T', ' ')} UTC)", "",
              f"Tests that fail on the branch, run on {meta['base']} ({base[:10]}) in a temporary worktree",
              f"Command: `{' '.join(cmd)}`", ""]
     for t, code, out, failed in results:
-        block += [f"- `{t}`: exit {code}, {verdict(failed)}"]
+        block += [f"- `{t}`: exit {code}, {verdict(failed, t)}"]
         if failed:
             block += ["```", tail(out, 6), "```"]
-    block += ["", f"Result: {len(results) - len(broke)} of {len(results)} pre-existing"
+    block += ["", f"Result: {len(results) - len(broke)} of {len(results)} not caused by the branch"
               + (f"; caused by the branch: {', '.join(broke)}" if broke else ""), ""]
     path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
     sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
     with open(path, "a") as f:
         f.write(sep + "\n".join(block))
     for t, _, _, failed in results:
-        if failed == 0:
+        if failed == 0 and alone.get(t) == 0:
+            print(f"  {t}: passes alone on the base and on the branch (flaky in the full run: rerun the suite)")
+        elif failed == 0:
             print(f"  {t}: passes on the base (the branch broke it)" + ("" if runs > 1 else "; if it is timing-dependent, check with --runs 5"))
         elif failed < runs:
             print(f"  {t}: flaky on the base too ({failed} of {runs} runs failed)")
         else:
             print(f"  {t}: fails on the base too")
-    print(f"{len(results) - len(broke)} of {len(results)} pre-existing; appended to contributions/{cid}/gauntlet.md")
+    print(f"{len(results) - len(broke)} of {len(results)} not caused by the branch; appended to contributions/{cid}/gauntlet.md")
     if broke:
         sys.exit(1)
 
