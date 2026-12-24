@@ -1397,6 +1397,17 @@ def cmd_search(led, args):
             m = re.search(r"/pull/(\d+)", e.get("pr_url") or "")
             label = f"{'open' if e['status'] in ('shipped', 'followup-ready') else e['status']}"
             sent[(e["repo"].lower(), issue_number(e))] = f"[ours: {label}" + (f" #{m.group(1)}]" if m else "]")
+    # One PR per repo per day, but an owner with several repos is still one maintainer (brunnojob's
+    # patchscope, cifuse and devstart-lab all listed on 2026-12-24): tag their other repos.
+    today = datetime.now().strftime("%Y%m%d")
+    owner_today = {}
+    for e in led["entries"]:
+        if (e.get("id") or "").startswith(today) and e.get("pr_url") and "/" in (e.get("repo") or ""):
+            owner_today.setdefault(e["repo"].split("/")[0].lower(), e["repo"])
+    for i in rows:
+        other = owner_today.get(i["repo"].split("/")[0].lower())
+        if other and other.lower() != i["repo"].lower():
+            i["title"] = f"[owner got our PR today: {other}] " + i["title"]
     for i in rows:
         tag = sent.get((i["repo"].lower(), i["number"]))
         if tag:

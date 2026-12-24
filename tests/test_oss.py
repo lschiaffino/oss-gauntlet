@@ -1378,6 +1378,18 @@ class Search(OssTest):
         self.assertIn("[ours: merged #40] ", next(l for l in out.splitlines() if "a/b#1 " in l))
         self.assertNotIn("[ours", next(l for l in out.splitlines() if "a/b#2 " in l))
 
+    def test_other_repos_of_an_owner_we_sent_a_pr_today_are_tagged(self):
+        today = datetime.now().strftime("%Y%m%d")
+        self.write_ledger([{"id": f"{today}-o-one-1", "repo": "o/one", "issue": 1, "status": "shipped",
+                            "pr_url": "https://github.com/o/one/pull/2"},
+                           {"id": "20200101-p-old-1", "repo": "p/old", "issue": 1, "status": "merged",
+                            "pr_url": "https://github.com/p/old/pull/2"}])
+        self.rules([["search issues", json.dumps([found("o/two", 5), found("p/new", 6)]), 0],
+                    ["api graphql", repo_answer(repo("o/two", stars=900), repo("p/new", stars=800)), 0]])
+        out = self.oss("search", "games").stdout
+        self.assertIn("[owner got our PR today: o/one] ", next(l for l in out.splitlines() if "o/two#5 " in l))
+        self.assertNotIn("[owner", next(l for l in out.splitlines() if "p/new#6 " in l))
+
     def test_a_network_failure_is_retried_once(self):
         self.env.update(FAKE_GH_FAIL_ONCE="search issues|" + os.path.join(self.home, "failed"))
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
