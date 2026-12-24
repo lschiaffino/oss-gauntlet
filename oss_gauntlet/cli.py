@@ -560,6 +560,8 @@ def cmd_add(led, path):
     missing = [k for k in REQUIRED[m["type"]] if not m.get(k)]
     if missing:
         sys.exit(f"meta.json of a {m['type']} is missing {', '.join(missing)}")
+    if "score" in m and not isinstance(m["score"], (int, float)):
+        sys.exit("meta.json has no score: write the candidate's score from the report table (`oss new` leaves it empty)")
     if any(e["id"] == m["id"] for e in led["entries"]):
         sys.exit(f"{m['id']} is already in the ledger")
     m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))

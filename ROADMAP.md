@@ -77,6 +77,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `issue`: read present-tense claims ("I'm taking this one", "I am picking this up", "I'm on it") (2026-12-24: repowise#8219 was claimed two hours earlier with a plan and `search --check` listed it as free)
 - [x] `issue` and `search --check`: an issue the maintainers say waits on other work ("start after #1298 and #1299 merge", "blocked by #12") is taken while any of those is open, with the words as a note (2026-12-24: RocketPy#1318 and #1319 were listed as free while #1299, which moves the code they touch, was still open)
 - [x] `search`: tag issues in other repos of an owner that got a PR from us today, so one maintainer doesn't get several in a day (2026-12-24: brunnojob's patchscope, cifuse and devstart-lab all showed up after patchscope#42 shipped)
+- [x] `oss add`: refuse a meta.json whose score is still empty, as `oss new` leaves it (2026-12-24: the first package started with `oss new` needed its score filled in by hand before `add`, and nothing said so)
 
 ## Setup
 

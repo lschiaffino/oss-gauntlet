@@ -143,6 +143,12 @@ class AddAndStatus(OssTest):
         e = self.ledger()["entries"][0]
         self.assertEqual((e["id"], e["status"], e["dir"]), ("a", "ready", os.path.join("contributions", "a")))
 
+    def test_add_refuses_a_package_whose_score_was_left_empty(self):
+        r = self.oss("add", self.package("a", score=None), ok=False)
+        self.assertIn("meta.json has no score", r.stderr)
+        self.oss("add", self.package("b", score=7))
+        self.assertEqual([e["id"] for e in self.ledger()["entries"]], ["b"])
+
     def test_add_refuses_a_duplicate_id(self):
         path = self.package("a")
         self.oss("add", path)
