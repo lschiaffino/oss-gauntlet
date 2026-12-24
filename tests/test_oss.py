@@ -2148,6 +2148,13 @@ class Issue(OssTest):
         for body in ("/take", "Can I take this?", "please assign it to me", "I'll pick this up"):
             self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
 
+    def test_claims_in_the_present_tense_count(self):
+        # repowise#8219 (2026-12-24): "I'm taking this one." with a plan read as free.
+        for body in ("I'm taking this one.\n\nPlan: ...", "I am picking this up", "Im on it", "I'm on this, PR soon"):
+            self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
+        for body in ("I'm on Windows and it breaks too", "I'm taking a look at the logs, same error here"):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
+
     def test_an_offer_to_send_a_pr_counts_in_the_issue_and_in_comments(self):
         out = self.run_issue(issue_detail(body="Repro above.\n\nHappy to send a PR if that helps."))
         self.assertIn("rep offered a PR", out)

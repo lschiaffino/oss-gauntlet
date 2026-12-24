@@ -74,6 +74,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: name a maintainer request that clashes with RULES.md (force-push a reviewed PR, drop the Co-Authored-By trailer) as a decision for the owner, with the words, instead of a plain follow-up (2026-12-24: version-fox/vfox#1020 asked to amend the trailer away and force-push, and the flag only said "comments from linghengqian; changes requested")
 - [x] `oss new <o/r#N> [slug]`: start a package (meta.json with repo, issue, title, base branch, clone and branch; an empty gauntlet.md) and print the clone and branch commands; refuses a closed issue, a PR or a package that exists (2026-12-23: every run wrote meta.json by hand before gate 1, and `reproduce` needs it)
 - [x] `issue` and `search --check`: a merged PR whose body says it fixes the issue (`Fixes #N`, `closes #N`) takes it, even when GitHub left the issue open because the PR merged into a branch that isn't the default (2026-12-24: freescout#5980 was listed as free with "PR merged #6002 (mentions it)", and #6002 said "Fixes #5980")
+- [x] `issue`: read present-tense claims ("I'm taking this one", "I am picking this up", "I'm on it") (2026-12-24: repowise#8219 was claimed two hours earlier with a plan and `search --check` listed it as free)
 
 ## Setup
 
