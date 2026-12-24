@@ -13,6 +13,10 @@
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes and failing
                           checks, with the reason), then clean up forks
+  oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
+                          base branch, clone path, branch fix/<N>-<slug>) and an empty
+                          gauntlet.md, before gate 1. Refuses a closed issue, a pull request
+                          or a package that already exists; prints the clone and branch commands
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
@@ -497,6 +501,50 @@ def cmd_status(led, as_json=False):
         print("\nnot in the ledger (an interrupted run? finish its gauntlet and `oss add` it, or remove the dir):")
         for p in loose:
             print(f"  contributions/{p['id']}: {', '.join(p['files']) or 'empty'}")
+
+
+def slugify(text, words=5):
+    parts = re.findall(r"[a-z0-9]+", text.lower())
+    return "-".join(parts[:words]) or "change"
+
+
+def cmd_new(ref, slug=None):
+    owner, name, number = parse_issue_ref(ref)
+    r = subprocess.run(["gh", "api", f"repos/{owner}/{name}/issues/{number}"], text=True, capture_output=True)
+    try:
+        issue = json.loads(r.stdout)
+        title = issue["title"]
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"could not read {owner}/{name}#{number}: {(r.stderr or r.stdout).strip()}")
+    if "pull_request" in issue:
+        sys.exit(f"{owner}/{name}#{number} is a pull request, not an issue")
+    if issue.get("state") != "open":
+        sys.exit(f"{owner}/{name}#{number} is {issue.get('state')}")
+    r = subprocess.run(["gh", "api", f"repos/{owner}/{name}", "--jq", ".default_branch"], text=True, capture_output=True)
+    base = r.stdout.strip()
+    if r.returncode != 0 or not base:
+        sys.exit(f"could not read the default branch of {owner}/{name}: {r.stderr.strip()}")
+    cid = f"{datetime.now().strftime('%Y%m%d')}-{owner}-{name}-{number}"
+    pkg = os.path.join(HOME, "contributions", cid)
+    if os.path.exists(pkg):
+        sys.exit(f"{pkg} already exists")
+    branch = f"fix/{number}-{slugify(slug or title)}"
+    clone = f"work/{owner}__{name}"
+    meta = {"id": cid, "type": "pr", "repo": f"{owner}/{name}", "issue": number,
+            "issue_url": issue.get("html_url") or f"https://github.com/{owner}/{name}/issues/{number}",
+            "branch": branch, "base": base, "clone": clone, "title": title, "needs_cla": False, "score": None}
+    os.makedirs(pkg)
+    with open(os.path.join(pkg, "meta.json"), "w") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    with open(os.path.join(pkg, "gauntlet.md"), "w") as f:
+        f.write(f"# Gauntlet: {owner}/{name}#{number}\n\n{title}\n{meta['issue_url']}\n")
+    print(f"created contributions/{cid}/ (meta.json, gauntlet.md); fill in the score and the title of the PR")
+    if os.path.isdir(os.path.join(HOME, clone)):
+        print(f"  git -C {clone} fetch origin && git -C {clone} checkout -b {branch} origin/{base}")
+    else:
+        print(f"  cd work && gh repo clone {owner}/{name} {owner}__{name} -- --depth 50")
+        print(f"  git -C {clone} checkout -b {branch} origin/{base}")
 
 
 def cmd_add(led, path):
@@ -2584,6 +2632,8 @@ def main(argv):
         cmd_cleanup(led)
     elif c == "cleanup":
         cmd_cleanup(led)
+    elif c == "new" and len(a) > 1:
+        cmd_new(a[1], a[2] if len(a) > 2 else None)
     elif c == "add" and len(a) > 1:
         cmd_add(led, a[1])
     elif c == "show" and len(a) > 1:

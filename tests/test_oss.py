@@ -2766,3 +2766,46 @@ class BrakeTest(OssTest):
         self.oss("sync")
         a, b = self.ledger()["entries"]
         self.assertEqual((a["human_replied"], b["human_replied"]), (False, True))
+
+
+class New(OssTest):
+    def test_new_writes_the_package_meta_and_gauntlet(self):
+        self.write_ledger([])
+        issue = {"title": "Crash when the config file is empty!", "state": "open",
+                 "html_url": "https://github.com/o/r/issues/12"}
+        self.rules([["api repos/o/r/issues/12", json.dumps(issue), 0],
+                    ["api repos/o/r --jq", "develop", 0]])
+        out = self.oss("new", "o/r#12").stdout
+        pkgs = os.listdir(os.path.join(self.home, "contributions"))
+        self.assertEqual(len(pkgs), 1)
+        cid = pkgs[0]
+        self.assertRegex(cid, r"^\d{8}-o-r-12$")
+        with open(os.path.join(self.home, "contributions", cid, "meta.json")) as f:
+            meta = json.load(f)
+        self.assertEqual(meta, {"id": cid, "type": "pr", "repo": "o/r", "issue": 12,
+                                "issue_url": "https://github.com/o/r/issues/12",
+                                "branch": "fix/12-crash-when-the-config-file", "base": "develop",
+                                "clone": "work/o__r", "title": "Crash when the config file is empty!",
+                                "needs_cla": False, "score": None})
+        self.assertTrue(os.path.exists(os.path.join(self.home, "contributions", cid, "gauntlet.md")))
+        self.assertIn("gh repo clone o/r o__r", out)
+        self.assertIn("checkout -b fix/12-crash-when-the-config-file origin/develop", out)
+
+    def test_new_takes_a_slug_and_a_url_and_reuses_a_clone(self):
+        self.write_ledger([])
+        os.makedirs(os.path.join(self.home, "work", "o__r"))
+        self.rules([["api repos/o/r/issues/7", json.dumps({"title": "x", "state": "open"}), 0],
+                    ["api repos/o/r --jq", "main", 0]])
+        out = self.oss("new", "https://github.com/o/r/issues/7", "Empty Config").stdout
+        self.assertIn("git -C work/o__r fetch origin && git -C work/o__r checkout -b fix/7-empty-config origin/main", out)
+
+    def test_new_refuses_closed_issues_pull_requests_and_existing_packages(self):
+        self.write_ledger([])
+        self.rules([["api repos/o/r/issues/1", json.dumps({"title": "t", "state": "closed"}), 0],
+                    ["api repos/o/r/issues/2", json.dumps({"title": "t", "state": "open", "pull_request": {}}), 0],
+                    ["api repos/o/r/issues/3", json.dumps({"title": "t", "state": "open"}), 0],
+                    ["api repos/o/r --jq", "main", 0]])
+        self.assertIn("is closed", self.oss("new", "o/r#1", ok=False).stderr)
+        self.assertIn("is a pull request", self.oss("new", "o/r#2", ok=False).stderr)
+        self.oss("new", "o/r#3")
+        self.assertIn("already exists", self.oss("new", "o/r#3", ok=False).stderr)

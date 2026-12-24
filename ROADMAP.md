@@ -72,6 +72,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss followup <id>`: mark a shipped PR's follow-up ready only when `followup.md` is written, the clone is clean on the PR branch and has commits the fork doesn't (2026-12-23: the all-contributors#823 follow-up was set to `followup-ready` by editing ledger.json by hand)
 - [x] `oss baseline`: a test that passes on the base also runs alone on the branch; passing there too reads as flaky under the full run's load, not as "the branch broke it" (2026-12-23: a rocketmq-rust timing test failed once in `cargo test -p rocketmq-transport` and passed alone on main and on the branch)
 - [x] `sync`: name a maintainer request that clashes with RULES.md (force-push a reviewed PR, drop the Co-Authored-By trailer) as a decision for the owner, with the words, instead of a plain follow-up (2026-12-24: version-fox/vfox#1020 asked to amend the trailer away and force-push, and the flag only said "comments from linghengqian; changes requested")
+- [x] `oss new <o/r#N> [slug]`: start a package (meta.json with repo, issue, title, base branch, clone and branch; an empty gauntlet.md) and print the clone and branch commands; refuses a closed issue, a PR or a package that exists (2026-12-23: every run wrote meta.json by hand before gate 1, and `reproduce` needs it)
 
 ## Setup
 
