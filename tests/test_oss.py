@@ -2148,6 +2148,27 @@ class Issue(OssTest):
         for body in ("/take", "Can I take this?", "please assign it to me", "I'll pick this up"):
             self.assertIn("claimed by zed", self.run_issue(issue_detail(comments=[("zed", 1, body)])), body)
 
+    def test_an_issue_that_waits_on_an_open_pr_is_taken_until_it_merges(self):
+        # RocketPy#1318 (2026-12-24): "start after those merge" named #1298 (merged) and #1299 (open).
+        body = "Fails on develop.\n\n`f` is changed in #1298 and moved in #1299, so start after those merge."
+        deps = json.dumps({"data": {"repository": {"n1298": {"state": "MERGED"}, "n1299": {"state": "OPEN"}}}})
+        self.rules([["api graphql -F owner=o -F name=r -F number=7", issue_detail(body=body), 0],
+                    ["api graphql -F owner=o -F name=r -f", deps, 0], ["pr list -R o/r", "[]", 0]])
+        r = self.oss("issue", "o/r#7", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('note    waits on #1298, #1299: "`f` is changed in #1298', r.stdout)
+        self.assertIn("taken: waits on #1299 (still open)", r.stdout)
+        self.assertNotIn("#1298 (still open)", r.stdout)
+        deps = json.dumps({"data": {"repository": {"n1298": {"state": "MERGED"}, "n1299": {"state": "MERGED"}}}})
+        self.rules([["api graphql -F owner=o -F name=r -F number=7", issue_detail(body=body), 0],
+                    ["api graphql -F owner=o -F name=r -f", deps, 0], ["pr list -R o/r", "[]", 0]])
+        self.assertTrue(self.oss("issue", "o/r#7").stdout.strip().endswith("free"))
+
+    def test_only_maintainers_set_what_an_issue_waits_on(self):
+        out = self.run_issue(issue_detail(body="Broken since #3.", comments=[("zed", 1, "Blocked by #5 I think")]))
+        self.assertNotIn("waits on", out)
+        self.assertTrue(out.strip().endswith("free"), out)
+
     def test_claims_in_the_present_tense_count(self):
         # repowise#8219 (2026-12-24): "I'm taking this one." with a plan read as free.
         for body in ("I'm taking this one.\n\nPlan: ...", "I am picking this up", "Im on it", "I'm on this, PR soon"):

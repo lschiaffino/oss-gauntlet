@@ -57,7 +57,9 @@
   oss issue <o/r#N|id>    is the issue free? assignees, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take), offers ("happy to send
                           a PR", also in the issue itself) or a maintainer holding it for someone
-                          ("@bob this one is yours first") in the last 30 days, and our PRs
+                          ("@bob this one is yours first") in the last 30 days, issues or PRs
+                          the maintainers say it waits on ("start after #12 merges") while
+                          they are open, and our PRs
                           already merged or open in the repo (from the ledger). Given a package
                           id, checks the issue in contributions/<id>/meta.json (run it between
                           gates). Exits 1 when the issue is taken, or when the package's clone is
@@ -1410,6 +1412,9 @@ def cmd_search(led, args):
             if issue is None:
                 continue  # can't tell: keep it, `oss issue` will say more
             free, lines, blockers = issue_report(issue, [], login)  # open-PR body search skipped: search API budget
+            if free:
+                blockers = dependency_report(owner, name, issue)[1]
+                free = not blockers
             if not free:
                 taken[i["url"]] = blockers[0]
             elif any(l.startswith("note    claim first") for l in lines):
@@ -1439,7 +1444,7 @@ def cmd_search(led, args):
     if check:
         why_taken = {}
         for why in taken.values():
-            kind = next((k for k in ("closed", "assigned", "open PR", "merged PR", "claimed", "offered", "reserved") if k in why), "other")
+            kind = next((k for k in ("closed", "assigned", "open PR", "merged PR", "claimed", "offered", "reserved", "waits on") if k in why), "other")
             why_taken[kind] = why_taken.get(kind, 0) + 1
         print(f"  hidden {len(taken)} taken issues" + (": " if taken else "")
               + ", ".join(f"{n} {w}" for w, n in sorted(why_taken.items(), key=lambda x: -x[1])))
@@ -1647,6 +1652,57 @@ def open_mentions(owner, name, number):
         return []
 
 
+WAIT = re.compile(r"\b(start|begin|work on (this|it)|pick (this|it) up)\b[^.\n]*\bafter\b|"
+                  r"\b(blocked|depends|depending|waits?|waiting) (by|on|for|until)\b", re.I)
+MAINTAINER_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")
+
+
+def waits_on(issue):
+    """(numbers, words): the issues or PRs the maintainers say this one waits for ("start after #1298 and
+    #1299 merge", "blocked by #12"), read from the issue and from maintainers' comments."""
+    texts = [issue.get("body") or ""] + [c.get("body") or "" for c in issue["comments"]["nodes"]
+                                         if c.get("authorAssociation") in MAINTAINER_ROLES]
+    numbers, words = [], []
+    for text in texts:
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+            if not WAIT.search(sentence):
+                continue
+            found = [int(n) for n in re.findall(r"(?<![\w/])#(\d+)\b", sentence)]
+            if found:
+                numbers += [n for n in found if n not in numbers]
+                words.append(sentence.strip())
+    return numbers, words
+
+
+def open_dependencies(owner, name, numbers):
+    """The numbers (of waits_on) that are still open; None when GitHub can't be read."""
+    if not numbers:
+        return []
+    parts = " ".join(f"n{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ state }} ... on PullRequest {{ state }} }}"
+                     for n in numbers)
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}", "-f",
+                        f"query=query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"],
+                       text=True, capture_output=True)
+    try:
+        repo = json.loads(r.stdout)["data"]["repository"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return [n for n in numbers if ((repo.get(f"n{n}") or {}).get("state") or "OPEN") == "OPEN"]
+
+
+def dependency_report(owner, name, issue):
+    """(lines, blockers) for what the issue waits on: a note with the maintainers' words, and a blocker
+    per dependency still open."""
+    numbers, words = waits_on(issue)
+    if not numbers:
+        return [], []
+    lines = [f"note    waits on {', '.join(f'#{n}' for n in numbers)}: \"{words[0][:120]}\""]
+    still = open_dependencies(owner, name, numbers)
+    if still is None:
+        return lines + ["note    could not read the state of what it waits on"], []
+    return lines, [f"waits on #{n} (still open)" for n in still]
+
+
 def issue_blockers(ref):
     """Who else holds the issue now: a list of reasons (empty when free), or None when GitHub can't be read
     (a long suite must not stop on a network blip)."""
@@ -1667,6 +1723,9 @@ def cmd_issue(ref):
     if not issue:
         sys.exit(f"could not read {owner}/{name}#{number}: {err}")
     free, lines, blockers = issue_report(issue, open_mentions(owner, name, number), me(check=False))
+    dep_lines, dep_blockers = dependency_report(owner, name, issue)
+    lines, blockers = lines + dep_lines, blockers + dep_blockers
+    free = free and not dep_blockers
     labels = ", ".join(l["name"] for l in issue["labels"]["nodes"]) or "no labels"
     print(f"{owner}/{name}#{number}  {issue['title']}\n{issue['state'].lower()}, opened {issue['createdAt'][:10]}, "
           f"{len(issue['comments']['nodes'])} comments, labels: {labels}")
