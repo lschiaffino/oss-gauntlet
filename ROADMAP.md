@@ -71,6 +71,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: a Vercel deploy that waits for a maintainer to authorize the fork is not a failing check; it prints as a wait, not a follow-up (2026-12-23: all-contributors/app#823 was flagged "needs follow-up: failing Vercel", and the status only linked to Vercel's authorize page)
 - [x] `oss followup <id>`: mark a shipped PR's follow-up ready only when `followup.md` is written, the clone is clean on the PR branch and has commits the fork doesn't (2026-12-23: the all-contributors#823 follow-up was set to `followup-ready` by editing ledger.json by hand)
 - [x] `oss baseline`: a test that passes on the base also runs alone on the branch; passing there too reads as flaky under the full run's load, not as "the branch broke it" (2026-12-23: a rocketmq-rust timing test failed once in `cargo test -p rocketmq-transport` and passed alone on main and on the branch)
+- [x] `sync`: name a maintainer request that clashes with RULES.md (force-push a reviewed PR, drop the Co-Authored-By trailer) as a decision for the owner, with the words, instead of a plain follow-up (2026-12-24: version-fox/vfox#1020 asked to amend the trailer away and force-push, and the flag only said "comments from linghengqian; changes requested")
 
 ## Setup
 

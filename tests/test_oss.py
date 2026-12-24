@@ -1133,6 +1133,32 @@ class Sync(OssTest):
         self.write_ledger(led["entries"])
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)
 
+    def test_sync_names_requests_that_clash_with_the_rules_as_a_decision(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        comments = [{"author": {"login": "maintainer"}, "createdAt": "2026-01-03T00:00:00Z",
+                     "body": "The commit ends with a Co-Authored-By line that lists an assistant. "
+                             "Please drop it (amend, then force-push)."},
+                    {"author": {"login": "me"}, "createdAt": "2026-01-03T01:00:00Z", "body": "I won't force-push"}]
+        self.rules([["pr view A", self.pr("OPEN", comments=comments), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("asks for something RULES.md forbids", out)
+        self.assertIn('maintainer: "force-push"', out)
+        self.assertIn('maintainer: "Co-Authored-By line that lists an assistant"', out)
+        e = self.ledger()["entries"][0]
+        self.assertTrue(e["needs_followup"])
+        self.assertEqual({c["author"] for c in e["rule_clashes"]}, {"maintainer"})
+
+    def test_sync_does_not_name_a_clash_for_an_ordinary_review(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        comments = [{"author": {"login": "maintainer"}, "createdAt": "2026-01-03T00:00:00Z",
+                     "body": "Can you move the test into the existing file?"}]
+        self.rules([["pr view A", self.pr("OPEN", comments=comments), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("comments from maintainer", out)
+        self.assertNotIn("RULES.md forbids", out)
+        self.assertEqual(self.ledger()["entries"][0]["rule_clashes"], [])
+
     def test_sync_flag_names_requested_changes(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         self.rules([["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED"), 0]])

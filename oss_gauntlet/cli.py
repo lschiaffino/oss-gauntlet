@@ -859,6 +859,28 @@ def complaints(items):
     return out
 
 
+RULE_CLASH = re.compile(
+    r"\bforce[- ]?push(ed|ing)?\b|\bpush --force\b|\bpush -f\b"
+    r"|\b(drop|remove|delete|strip|omit)\w* (the |that |this )?[`'\"]?co-?authored-?by\b"
+    r"|\bco-?authored-?by\b[^.\n]{0,60}\b(assistant|ai|claude|bot|tool|people|humans?)\b",
+    re.I)
+
+
+def rule_clashes(items):
+    """Requests from people that clash with RULES.md: a force-push (rule 1 forbids it on a
+    reviewed PR) or dropping the Co-Authored-By trailer (rule 5 requires it). The run can't
+    settle those alone, so `sync` names them as a decision for the owner, with the words."""
+    out = []
+    for c in items:
+        login = (c.get("author") or {}).get("login")
+        if not login or login == me() or is_bot(login):
+            continue
+        for m in RULE_CLASH.finditer(c.get("body") or ""):
+            out.append({"author": login, "at": c.get("createdAt") or c.get("submittedAt") or "",
+                        "words": m.group(0)})
+    return out
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -914,6 +936,8 @@ def cmd_sync(led):
             if acked(e):
                 failing = [n for n in failing if n not in (e.get("acked_checks") or [])]
             changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
+            clashes = rule_clashes(new)
+            e["rule_clashes"] = clashes
             other = superseded_by(e)
             e["superseded_by"] = other
             if acked(e) and e.get("acked_superseded"):
@@ -928,6 +952,9 @@ def cmd_sync(led):
                 why.append("comments from " + ", ".join(who))
             if changes:
                 why.append("changes requested")
+            if clashes:
+                words = ", ".join(sorted({f"{c['author']}: \"{c['words']}\"" for c in clashes}))
+                why.append(f"asks for something RULES.md forbids ({words}): the owner decides")
             if failing:
                 why.append("failing " + ", ".join(n or "?" for n in failing))
             if other:
