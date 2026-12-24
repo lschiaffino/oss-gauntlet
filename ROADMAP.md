@@ -84,6 +84,10 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss doctor`: warn when the `bash` on PATH is older than 4 (2026-12-22: macOS bash 3.2 failed lacs-project/sysknife's changelog and DCO scripts on `mapfile` and `${var,,}`, which looked like red gates until bash 5 was installed)
 - [x] `oss doctor`: warn on a blocklist line of interests.yaml that a reader would cut at ` #` or a YAML parser would reject, with the quoted fix (2026-12-23: a hand-written reason "cerro PR #8 ..." was read back as "cerro PR")
 
+- [ ] `oss new <owner/repo#N>`: write `meta.json`, the package folder and the branch before gate 1 (2026-12-23: every run rebuilt them by hand)
+- [ ] `oss suite`: warn when a typecheck fails on a stale `dist/` of a package the diff doesn't touch (2026-12-23)
+- [ ] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
+
 ## Tests
 
 - [x] `ship` of a PR end to end with a fake git (fork, push, `gh pr create` arguments)
