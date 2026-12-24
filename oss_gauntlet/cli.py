@@ -1439,7 +1439,7 @@ def cmd_search(led, args):
     if check:
         why_taken = {}
         for why in taken.values():
-            kind = next((k for k in ("closed", "assigned", "open PR", "claimed", "offered", "reserved") if k in why), "other")
+            kind = next((k for k in ("closed", "assigned", "open PR", "merged PR", "claimed", "offered", "reserved") if k in why), "other")
             why_taken[kind] = why_taken.get(kind, 0) + 1
         print(f"  hidden {len(taken)} taken issues" + (": " if taken else "")
               + ", ".join(f"{n} {w}" for w, n in sorted(why_taken.items(), key=lambda x: -x[1])))
@@ -1464,7 +1464,7 @@ ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
       }
       timelineItems(itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT], last: 100) {
         nodes {
-          ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state author { login } } } }
+          ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state body author { login } } } }
           ... on ConnectedEvent { subject { ... on PullRequest { url state author { login } } } }
         }
       }
@@ -1521,6 +1521,14 @@ def parse_issue_ref(ref):
     return m.group(1), m.group(2), int(m.group(3))
 
 
+def fixes_issue(body, number):
+    """Whether a PR body says it fixes the issue (Fixes #N, closes #N, resolved #N): GitHub leaves the
+    issue open when such a PR merges into a branch that isn't the default one."""
+    if not body or not number:
+        return False
+    return bool(re.search(rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:?\s+#{number}\b", body, re.I))
+
+
 def issue_report(issue, open_mentions, login, now_=None):
     """(free, lines): whether nobody else holds the issue, and the evidence, one line each."""
     now_ = now_ or datetime.now(timezone.utc)
@@ -1531,6 +1539,8 @@ def issue_report(issue, open_mentions, login, now_=None):
     others = [a["login"] for a in issue["assignees"]["nodes"] if (a.get("login") or "").lower() != login]
     if others:
         blockers.append(f"assigned to {', '.join(others)}")
+    number = re.search(r"/(\d+)$", issue.get("url") or "")
+    number = int(number.group(1)) if number else None
     prs = {}
     for pr in issue["closedByPullRequestsReferences"]["nodes"]:
         prs[pr["url"]] = (pr, "closes it")
@@ -1545,6 +1555,8 @@ def issue_report(issue, open_mentions, login, now_=None):
         lines.append(f"PR {pr.get('state', '?').lower():7} {url} by {author or '?'} ({how})")
         if pr.get("state") == "OPEN" and author.lower() != login:
             blockers.append(f"open PR {url}")
+        elif pr.get("state") == "MERGED" and (how == "closes it" or fixes_issue(pr.get("body"), number)):
+            blockers.append(f"fixed by merged PR {url}")
     since = now_ - timedelta(days=CLAIM_DAYS)
     opening = dict(author=issue.get("author"), createdAt=issue["createdAt"], body=issue.get("body"))
     for c in [opening, *issue["comments"]["nodes"]]:

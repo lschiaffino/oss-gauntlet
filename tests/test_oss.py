@@ -2055,7 +2055,7 @@ class Repos(OssTest):
 
 def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=(), body="It breaks.",
                  author="rep", opened=5):
-    """GraphQL answer for `oss issue`. closing/crossrefs: (url, state, author[, willClose]); comments: (login, days_ago, body)."""
+    """GraphQL answer for `oss issue`. closing/crossrefs: (url, state, author[, willClose[, body]]); comments: (login, days_ago, body)."""
     pr = lambda u, st, a: {"url": u, "state": st, "author": {"login": a}}
     ago = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({"data": {"repository": {"issue": {
@@ -2064,7 +2064,8 @@ def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=
         "labels": {"nodes": [{"name": "good first issue"}]},
         "assignees": {"nodes": [{"login": a} for a in assignees]},
         "closedByPullRequestsReferences": {"nodes": [pr(*x) for x in closing]},
-        "timelineItems": {"nodes": [{"willCloseTarget": x[3] if len(x) > 3 else False, "source": pr(*x[:3])}
+        "timelineItems": {"nodes": [{"willCloseTarget": x[3] if len(x) > 3 else False,
+                                     "source": dict(pr(*x[:3]), **({"body": x[4]} if len(x) > 4 else {}))}
                                     for x in crossrefs] + [{"willCloseTarget": False, "source": {}}]},
         "comments": {"nodes": [{"author": {"login": w}, "authorAssociation": "NONE", "createdAt": ago(d), "body": b}
                                for w, d, b in comments]},
@@ -2093,6 +2094,19 @@ class Issue(OssTest):
         self.assertIn("taken: open PR https://x/pull/1", out)
         self.assertIn("PR closed  https://x/pull/2 by amy (mentions it)", out)
         self.assertNotIn("pull/2;", out)
+
+    def test_a_merged_pr_that_says_it_fixes_the_issue_is_taken(self):
+        # freescout#5980 (2026-12-24): "Fixes #5980." merged into a branch that isn't the default, so the
+        # issue stayed open, unlinked, and `search --check` listed it as free.
+        out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/4", "MERGED", "jay", False, "Fixes #7. Convert first.")]))
+        self.assertIn("taken: fixed by merged PR https://x/pull/4", out)
+        out = self.run_issue(issue_detail(closing=[("https://x/pull/5", "MERGED", "jay")]))
+        self.assertIn("fixed by merged PR https://x/pull/5", out)
+
+    def test_a_merged_pr_that_only_mentions_the_issue_does_not_block(self):
+        out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/6", "MERGED", "jay", False, "Part of #7, fixes #70")]))
+        self.assertIn("PR merged  https://x/pull/6 by jay (mentions it)", out)
+        self.assertTrue(out.strip().endswith("free"), out)
 
     def test_our_own_pr_does_not_block(self):
         out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/3", "OPEN", "me", True)]))
