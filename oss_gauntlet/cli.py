@@ -2274,11 +2274,12 @@ def email_check(report):
 
 
 def cmd_doctor():
-    fails = 0
+    fails = warns = 0
 
     def report(level, msg):
-        nonlocal fails
+        nonlocal fails, warns
         fails += level == "fail"
+        warns += level == "warn"
         print(f"{level:5} {msg}")
 
     print(f"home: {HOME}")
@@ -2327,7 +2328,13 @@ def cmd_doctor():
         report("ok", "skill installed in ~/.claude/skills/oss-gauntlet")
     else:
         report("fail", f"skill not installed: {skill_install_hint()}")
-    print(f"\n{fails} problem{'s' if fails != 1 else ''}" if fails else "\nall good")
+    # 2026-12-25: "all good" under a public-email warning read as nothing left to do
+    if fails:
+        print(f"\n{fails} problem{'s' if fails != 1 else ''}")
+    elif warns:
+        print(f"\nno problems, {warns} warning{'s' if warns != 1 else ''} above")
+    else:
+        print("\nall good")
     if fails:
         sys.exit(1)
 

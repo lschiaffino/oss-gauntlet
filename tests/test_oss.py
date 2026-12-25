@@ -2643,7 +2643,8 @@ class DoctorTest(OssTest):
         self.assertIn("ok    gh token can push and open PRs (repo scope)", out)
         self.assertIn("warn  no delete_repo scope", out)
         self.assertIn("ok    ledger.json valid (0 entries)", out)
-        self.assertIn("all good", out)
+        self.assertIn("no problems, 2 warnings above", out)
+        self.assertNotIn("all good", out)
 
     def test_warns_when_the_primary_email_is_public(self):
         # 2026-12-25: a maintainer warned that squash-merging our PR would publish the email
@@ -2672,7 +2673,7 @@ class DoctorTest(OssTest):
         out = self.doctor()
         self.assertIn("warn  bash on PATH is 3.2: repo scripts that use mapfile", out)
         self.assertIn("brew install bash", out)
-        self.assertIn("all good", out)  # a warning, not a failure
+        self.assertIn("no problems, 2 warnings above", out)  # warnings, not failures
         self.fake_bash(5, 3)
         self.assertIn("ok    bash 5.3 on PATH", self.doctor())
 
