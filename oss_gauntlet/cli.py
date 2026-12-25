@@ -933,6 +933,22 @@ def rule_clashes(items):
     return out
 
 
+def closed_by(pr_url):
+    """Login of whoever closed the PR at pr_url, or None when GitHub can't tell."""
+    m = re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", pr_url or "")
+    if not m:
+        return None
+    r = subprocess.run(["gh", "api", f"repos/{m.group(1)}/issues/{m.group(2)}", "--jq", ".closed_by.login // empty"],
+                       text=True, capture_output=True)
+    return (r.stdout.strip() or None) if r.returncode == 0 else None
+
+
+def closed_by_us(e):
+    """A PR we closed ourselves (superseded, or a request RULES.md can't take): RULES.md
+    section 8 says it doesn't count for the brake, only closes by a maintainer do."""
+    return bool(e.get("closed_by")) and e["closed_by"].lower() == (me(check=False) or "").lower()
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -972,6 +988,8 @@ def cmd_sync(led):
             e.update(status="merged", merged_at=pr.get("mergedAt"))
         elif pr["state"] == "CLOSED":
             e.update(status="closed", closed_at=pr.get("closedAt"))
+            if not e.get("closed_by"):
+                e["closed_by"] = closed_by(e["pr_url"])
         else:
             since = max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
             people = [c for c in pr["comments"] + pr["reviews"]
@@ -1980,16 +1998,17 @@ MAX_SILENT = int(os.environ.get("OSS_MAX_SILENT", "8"))
 def brake_state(led, now_=None):
     """The volume brake of RULES.md section 2, from the ledger. Run `oss sync` first.
 
-    Trips on a PR closed without merge in the last 7 days, a merge rate under 60% over the PRs
+    Trips on a PR a maintainer closed without merge in the last 7 days (one we closed
+    ourselves doesn't count, nor does it count in the merge rate), a merge rate under 60% over the PRs
     decided in the last 14 days, or more than OSS_MAX_SILENT open PRs no person answered.
     Also trips on a complaint about spam, AI-made PRs or quality that `sync` found in the
     last 7 days (words, not judgment: the run still reads the thread)."""
     now_ = now_ or datetime.now(timezone.utc)
     when = lambda e, k: parse_time(e[k]) if e.get(k) else None
     prs = [e for e in led["entries"] if e.get("type") == "pr" and e.get("pr_url")]
-    closed = [e for e in prs if e.get("status") == "closed"
+    closed = [e for e in prs if e.get("status") == "closed" and not closed_by_us(e)
               and when(e, "closed_at") and now_ - when(e, "closed_at") <= timedelta(days=7)]
-    decided = [e for e in prs if e.get("status") in ("merged", "closed")
+    decided = [e for e in prs if e.get("status") in ("merged", "closed") and not closed_by_us(e)
                and (when(e, "merged_at") or when(e, "closed_at"))
                and now_ - (when(e, "merged_at") or when(e, "closed_at")) <= timedelta(days=14)]
     merged = sum(1 for e in decided if e["status"] == "merged")

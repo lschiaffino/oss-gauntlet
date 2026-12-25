@@ -2775,6 +2775,26 @@ class BrakeTest(OssTest):
         self.assertIn("U9", out)
         self.assertIn("goal today: 5, shipped today: 4, this run: 1", out)
 
+    def test_a_pr_we_closed_ourselves_does_not_trip_it(self):
+        self.write_ledger([self.pr(1, "merged", merged_at=self.ago(days=2)),
+                           self.pr(2, "closed", closed_at=self.ago(days=1), closed_by="Me")])
+        out = self.oss("brake").stdout
+        self.assertIn("brake: off", out)
+        self.assertIn("merge rate over 14 days: 100% (1 of 1)", out)
+        self.write_ledger([self.pr(2, "closed", closed_at=self.ago(days=1), closed_by="maintainer")])
+        self.assertIn("brake: ON", self.oss("brake").stdout)
+
+    def test_sync_records_who_closed_a_pr(self):
+        url = "https://github.com/o/r/pull/7"
+        self.write_ledger([{"id": "p", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": url}])
+        self.rules([["pr view " + url, json.dumps({"state": "CLOSED", "closedAt": self.ago(hours=1), "comments": [],
+                                                    "reviews": [], "statusCheckRollup": []}), 0],
+                    ["api repos/o/r/issues/7 --jq", "me", 0], ["api repos/", "", 0]])
+        self.oss("sync")
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["status"], e["closed_by"]), ("closed", "me"))
+        self.assertIn("brake: off", self.oss("brake").stdout)
+
     def test_low_merge_rate_and_silent_prs_trip_it(self):
         entries = [self.pr(n, "closed", closed_at=self.ago(days=10)) for n in range(3)]
         entries += [self.pr(10 + n, "shipped", human_replied=False) for n in range(9)]
