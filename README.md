@@ -77,7 +77,9 @@ creates `contributions/`, `work/` and `reports/`, and links `bin/oss` to the CLI
 overwrites a file that is already there, so it is safe to run again.
 
 `oss doctor` checks the rest: gh signed in with the `repo` scope (and `delete_repo` for
-cleanup), git and claude on PATH, a valid ledger, and the skill installed.
+cleanup), git and claude on PATH, a valid ledger, and the skill installed. It also warns
+when the account's primary email is public: a maintainer who squash-merges your PR puts
+that address on the commit, even though your own commits use the noreply one.
 
 Edit `interests.yaml` with your topics, then run it once by hand inside the home folder:
 

@@ -2620,6 +2620,18 @@ class DoctorTest(OssTest):
         self.assertIn("ok    ledger.json valid (0 entries)", out)
         self.assertIn("all good", out)
 
+    def test_warns_when_the_primary_email_is_public(self):
+        # 2026-12-25: a maintainer warned that squash-merging our PR would publish the email
+        self.install_skill()
+        self.rules([["auth status", AUTH_OK, 0], ["api user/emails", "public\n", 0]])
+        out = self.doctor()  # a warning, not a failure
+        self.assertIn("warn  the primary email of the GitHub account is public", out)
+        self.assertIn("https://github.com/settings/emails", out)
+        self.rules([["auth status", AUTH_OK, 0], ["api user/emails", "private\n", 0]])
+        self.assertIn("ok    primary email is private", self.doctor())
+        self.rules([["auth status", AUTH_OK, 0]])  # no user:email scope: nothing said
+        self.assertNotIn("email", self.doctor())
+
     def fake_bash(self, major, minor):
         path = os.path.join(self.home, "fakebin", "bash")
         with open(path, "w") as f:

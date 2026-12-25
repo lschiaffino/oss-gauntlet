@@ -2238,6 +2238,22 @@ def bash_check(report):
         report("ok", f"bash {version} on PATH")
 
 
+def email_check(report):
+    """Commits use the noreply address, but a maintainer who squash-merges our PR on GitHub
+    writes the squash commit with the account's primary email unless it is private
+    (2026-12-25: a maintainer warned that squashing would publish ours). Silent when the
+    token can't read the emails (no user:email scope)."""
+    r = subprocess.run(["gh", "api", "user/emails", "--jq", ".[] | select(.primary) | .visibility"],
+                       text=True, capture_output=True)
+    visibility = r.stdout.strip() if r.returncode == 0 else ""
+    if visibility == "public":
+        report("warn", "the primary email of the GitHub account is public: a maintainer who squash-merges "
+                       "a PR puts it on the commit. Turn on \"Keep my email addresses private\" at "
+                       "https://github.com/settings/emails")
+    elif visibility:
+        report("ok", "primary email is private (squash merges use the noreply address)")
+
+
 def cmd_doctor():
     fails = 0
 
@@ -2267,6 +2283,7 @@ def cmd_doctor():
         if scopes and "delete_repo" not in scopes:
             report("warn", "no delete_repo scope, `oss cleanup` can't delete forks: "
                            "gh auth refresh -h github.com -s delete_repo")
+        email_check(report)
     for tool, why in (("git", "clones and branches"), ("claude", "the runs")):
         if shutil.which(tool):
             report("ok", f"{tool} on PATH")
