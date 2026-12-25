@@ -7,7 +7,8 @@
   oss doctor              check the setup: gh signed in with the repo scope (delete_repo for
                           cleanup), git and claude on PATH, a valid ledger, RULES.md and
                           interests.yaml in the home (warning on a blocklist line a YAML reader
-                          would cut or reject), the skill installed. Exits 1 on a failure
+                          would cut or reject), the skill installed, the toolchains of the languages
+                          we run (node, python3, go, cargo, php, ruby) on PATH. Exits 1 on a failure
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
                           open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
@@ -111,6 +112,8 @@ Environment:
   OSS_TODAY_EXCLUDE  comma-separated repos `today` never counts (ex. a repo that commits on its own).
   OSS_BOTS       extra comma-separated logins whose PR comments `sync` ignores (it already
                  ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
+  OSS_TOOLCHAIN_DIRS  colon-separated dirs `doctor` looks in for a toolchain that is not on PATH.
+                 Default: ~/.cargo/bin:~/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
@@ -2239,6 +2242,33 @@ def ledger_problems():
     return problems
 
 
+TOOLCHAINS = (("JavaScript/TypeScript", "node"), ("Python", "python3"), ("Go", "go"), ("Rust", "cargo"),
+              ("PHP", "php"), ("Ruby", "ruby"))
+TOOLCHAIN_DIRS = "~/.cargo/bin:~/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin"
+
+
+def toolchain_check(report):
+    """Name the languages whose toolchain is not on PATH, and where an installed one sits off PATH
+    (2026-12-25: the run's shell had no ~/.cargo/bin, so `cargo fmt` "passed" as command not found)."""
+    missing, off_path = [], []
+    for lang, tool in TOOLCHAINS:
+        if shutil.which(tool):
+            continue
+        missing.append(f"{lang} ({tool})")
+        for d in os.environ.get("OSS_TOOLCHAIN_DIRS", TOOLCHAIN_DIRS).split(":"):
+            path = os.path.join(os.path.expanduser(d), tool)
+            if os.access(path, os.X_OK):
+                off_path.append(f"{tool} is in {d}")
+                break
+    if not missing:
+        report("ok", "toolchains on PATH: " + ", ".join(tool for _, tool in TOOLCHAINS))
+        return
+    msg = "not on PATH: " + ", ".join(missing) + "; suites in those languages can't run"
+    if off_path:
+        msg += " (" + "; ".join(off_path) + ": add to PATH)"
+    report("warn", msg)
+
+
 def bash_check(report):
     """Warn when the `bash` on PATH is older than 4. macOS ships 3.2, and repo scripts that CI runs on Ubuntu
     (`mapfile`, `${var,,}`, associative arrays) fail there with "command not found" or "bad substitution",
@@ -2311,6 +2341,7 @@ def cmd_doctor():
         else:
             report("fail", f"{tool} is not on PATH ({why})")
     bash_check(report)
+    toolchain_check(report)
     problems = ledger_problems()
     for p in problems:
         report("fail", f"ledger: {p}")

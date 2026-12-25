@@ -2656,7 +2656,7 @@ class DoctorTest(OssTest):
         self.assertIn("ok    gh token can push and open PRs (repo scope)", out)
         self.assertIn("warn  no delete_repo scope", out)
         self.assertIn("ok    ledger.json valid (0 entries)", out)
-        self.assertIn("no problems, 2 warnings above", out)
+        self.assertIn("no problems, 3 warnings above", out)
         self.assertNotIn("all good", out)
 
     def test_warns_when_the_primary_email_is_public(self):
@@ -2686,9 +2686,33 @@ class DoctorTest(OssTest):
         out = self.doctor()
         self.assertIn("warn  bash on PATH is 3.2: repo scripts that use mapfile", out)
         self.assertIn("brew install bash", out)
-        self.assertIn("no problems, 2 warnings above", out)  # warnings, not failures
+        self.assertIn("no problems, 3 warnings above", out)  # warnings, not failures
         self.fake_bash(5, 3)
         self.assertIn("ok    bash 5.3 on PATH", self.doctor())
+
+    def test_names_missing_toolchains_and_ones_off_path(self):
+        # 2026-12-25: the run's shell had no ~/.cargo/bin, so cargo looked missing
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        self.env["OSS_TOOLCHAIN_DIRS"] = "~/.cargo/bin"  # not the real machine's /opt/homebrew/bin
+        out = self.doctor()
+        line = next(l for l in out.splitlines() if "suites in those languages" in l)
+        self.assertTrue(line.startswith("warn  not on PATH: JavaScript/TypeScript (node), Go (go)"), line)
+        self.assertIn("Rust (cargo)", line)
+        self.assertNotIn("add to PATH", line)
+        cargo = os.path.join(self.user_home, ".cargo", "bin", "cargo")
+        os.makedirs(os.path.dirname(cargo))
+        with open(cargo, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(cargo, 0o755)
+        self.assertIn("(cargo is in ~/.cargo/bin: add to PATH)", self.doctor())
+        bindir = os.path.join(self.home, "fakebin")
+        for tool in ("node", "go", "cargo", "php", "ruby"):
+            path = os.path.join(bindir, tool)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(path, 0o755)
+        self.assertIn("ok    toolchains on PATH: node, python3, go, cargo, php, ruby", self.doctor())
 
     def test_signed_out_gh_and_missing_skill_fail(self):
         self.rules([["auth status", "You are not logged into any GitHub hosts.", 1]])
