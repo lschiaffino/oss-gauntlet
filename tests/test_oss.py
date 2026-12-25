@@ -1139,6 +1139,21 @@ class Sync(OssTest):
         self.write_ledger(led["entries"])
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)
 
+    def test_sync_shows_what_a_maintainer_asked_on_a_superseded_pr(self):
+        # EPSILON-trading-simulator#40 (2026-12-24): flagged superseded while the maintainer asked for a rebase
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "U/40",
+                            "issue": 39, "last_push": "2026-01-02T00:00:00+00:00"}])
+        refs = json.dumps({"data": {"repository": {"issue": {"state": "CLOSED", "closedByPullRequestsReferences": {
+            "nodes": [{"url": "U/41", "merged": True, "author": {"login": "other"}}]}}}}})
+        comments = [{"author": {"login": "owner"}, "createdAt": "2026-01-03T00:00:00Z",
+                     "body": "Thanks! #41 covered the parser part.\nCould you rebase and keep only the tests?"},
+                    {"author": {"login": "ci-bot[bot]"}, "createdAt": "2026-01-04T00:00:00Z", "body": "Coverage 90%"}]
+        self.rules([["pr view U/40", self.pr("OPEN", comments=comments), 0], ["api graphql", refs, 0]])
+        out = self.oss("sync").stdout
+        self.assertIn('superseded by U/41, but owner asked: "Thanks! #41 covered the parser part." '
+                      '(do what it asks before closing ours)', out)
+        self.assertNotIn("close ours or ask", out)
+
     def test_sync_names_requests_that_clash_with_the_rules_as_a_decision(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])

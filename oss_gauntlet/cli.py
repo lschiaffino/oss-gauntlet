@@ -949,6 +949,19 @@ def closed_by_us(e):
     return bool(e.get("closed_by")) and e["closed_by"].lower() == (me(check=False) or "").lower()
 
 
+def maintainer_asked(new):
+    """The newest comment from a person on a superseded PR, as `who asked: "first line"`, or None.
+    EPSILON-trading-simulator#40 (2026-12-24) sat two days flagged superseded while the maintainer was
+    asking for a trimmed rebase: the flag alone reads as "close it"."""
+    stamp = lambda c: c.get("createdAt") or c.get("submittedAt") or ""
+    for c in sorted(new, key=stamp, reverse=True):
+        line = next((l.strip() for l in (c.get("body") or "").splitlines() if l.strip()), "")
+        if line:
+            who = (c.get("author") or {}).get("login") or "?"
+            return f"{who} asked: \"{line[:100]}{'...' if len(line) > 100 else ''}\""
+    return None
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -1028,7 +1041,9 @@ def cmd_sync(led):
             if failing:
                 why.append("failing " + ", ".join(n or "?" for n in failing))
             if other:
-                why.append(f"superseded by {other} (the issue is closed: close ours or ask)")
+                asked = maintainer_asked(new)
+                why.append(f"superseded by {other}, but {asked} (do what it asks before closing ours)" if asked
+                           else f"superseded by {other} (the issue is closed: close ours or ask)")
             e["followup_reasons"] = why
         e["synced_at"] = now()
         flag = ""

@@ -94,7 +94,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss doctor`: warn when the GitHub primary email is public, since a maintainer's squash merge writes it on the commit (2026-12-25: LearningCircuit warned before squashing local-deep-research#11485)
 - [x] `issue`: an issue a maintainer wrote for a named contributor ("@bob, here is the next one, as you asked", "I'll assign you") is reserved (2026-12-25: `search --check` listed Siddhant-K-code/agent-trace#931 as free)
 - [ ] `oss suite`: warn when a typecheck fails on a stale `dist/` of a package the diff doesn't touch (2026-12-23)
-- [ ] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
+- [x] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
 
 ## Tests
 
