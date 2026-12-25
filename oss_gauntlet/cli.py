@@ -49,7 +49,8 @@
                           (Playwright's browsers not installed) is named with its fix
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
-  oss skip <id> "reason"  drop a package and record why
+  oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
+                          straight as skipped)
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
                           flagging those comments and checks, and flags again on anything newer
@@ -2805,7 +2806,15 @@ def cmd_followup(led, cid):
 
 
 def cmd_skip(led, cid, reason):
-    e = find(led, cid)
+    """A package started with `oss new` and dropped before `add` (2026-12-25: apache/hudi-rs#1584 was taken
+    mid-suite) is registered straight as skipped, without the score `add` asks of a package that will ship."""
+    e = next((x for x in led["entries"] if x["id"] == cid), None)
+    if e is None:
+        m = package_meta(cid)
+        if m is None:
+            sys.exit(f"no entry {cid} and no contributions/{cid}/meta.json")
+        e = dict(m, created_at=now(), dir=os.path.join("contributions", cid))
+        led["entries"].append(e)
     e.update(status="skipped", skip_reason=reason, skipped_at=now())
     save(led)
     print(f"{cid} skipped")

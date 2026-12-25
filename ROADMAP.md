@@ -96,6 +96,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss doctor`: end with "no problems, N warnings above" instead of "all good" when something warned (2026-12-25: "all good" under the public-email warning read as nothing left to do)
 - [x] `oss suite`: name a failure that comes from the machine, not the change (Playwright's browsers not installed), with the fix (2026-12-25: neomjs/neo's component suite failed on a missing headless Chromium)
 - [x] `oss doctor`: name the languages whose toolchain is not on PATH, and point at an installed one off PATH (2026-12-25: the run's shell had no ~/.cargo/bin, so rocketmq-rust's `cargo fmt --check` printed command not found)
+- [x] `oss skip`: register a package that only `oss new` made straight as skipped, without the score `add` asks for (2026-12-25: apache/hudi-rs#1584 was taken mid-suite and needed a made-up score and `add` before it could be skipped)
 - [ ] `oss suite`: warn when a typecheck fails on a stale `dist/` of a package the diff doesn't touch (2026-12-23)
 - [x] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
 

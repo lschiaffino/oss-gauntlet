@@ -217,6 +217,17 @@ class AddAndStatus(OssTest):
         self.assertEqual((e["status"], e["skip_reason"]), ("skipped", "claimed by someone else"))
 
 
+    def test_skip_registers_a_package_that_never_got_to_add(self):
+        # 2026-12-25: apache/hudi-rs#1584 was taken mid-suite, before its score was written for `add`
+        self.package("a", score=None)
+        self.oss("skip", "a", "taken while the suite ran")
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["id"], e["status"], e["repo"]), ("a", "skipped", "o/r"))
+        self.assertEqual(e["dir"], os.path.join("contributions", "a"))
+        r = self.oss("skip", "nope", "x", ok=False)
+        self.assertIn("no entry nope and no contributions/nope/meta.json", r.stderr)
+
+
 class ShipGuards(OssTest):
     def test_ship_refuses_without_gauntlet_evidence(self):
         self.oss("add", self.package("a", gauntlet=False))
