@@ -2148,6 +2148,16 @@ class Issue(OssTest):
         self.assertIn('reserve ', out)
         self.assertIn("reserved for @amy", self.run_issue(issue_detail(comments=[("m", 2, "Reserved for @amy until Friday.")])))
 
+    def test_an_issue_written_for_a_named_contributor_is_taken(self):
+        # Siddhant-K-code/agent-trace#931 (2026-12-25): the maintainer opened it for someone who asked for it.
+        out = self.run_issue(issue_detail(comments=[("owner", 1, "@sep-zxy, here is the next scoring case, as you "
+                                                                 "asked on #928. Comment here to claim it and I'll assign you.")]))
+        self.assertIn("reserved for @sep-zxy", out)
+        out = self.run_issue(issue_detail(comments=[("owner", 1, "@amy want this one? Say so and I'll assign it to you.")]))
+        self.assertIn("reserved for @amy", out)
+        for body in ("Comment here and I'll assign you.", "I did it as you asked."):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("x", 1, body)])).strip().endswith("free"), body)
+
     def test_an_issue_held_for_us_or_old_holds_do_not_block(self):
         self.assertTrue(self.run_issue(issue_detail(comments=[("m", 1, "@me this one is yours first.")])).strip()
                         .endswith("free"))

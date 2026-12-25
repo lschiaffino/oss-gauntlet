@@ -1527,7 +1527,11 @@ CLAIM_DAYS = 30
 APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u00b4": "'"})
 # A maintainer holds the issue for someone ("@bob this one is yours first if you want it", "offered to him first",
 # "reserved for @amy"). ChurchCRM/CRM#13939 (2026-12-21) offered the fix to the author of an earlier PR first.
+# Siddhant-K-code/agent-trace#931 (2026-12-25): "@sep-zxy, here is the next scoring case, as you asked on #928.
+# Comment here to claim it and I'll assign you."
 RESERVED = re.compile(r"(@[\w-]+)\b[^.\n]{0,40}\b(is|it'?s) yours\b|"
+                      r"(@[\w-]+)\b[^.\n]{0,60}\bas you asked\b|"
+                      r"(@[\w-]+)\b[^\n]{0,160}\bI'?ll assign (it to )?you\b|"
                       r"\b(offered|reserved|saved|kept|held)\b[^.\n]{0,20}\b(for|to)\s+(@[\w-]+|him|her|them)\b"
                       r"[^.\n]{0,15}\bfirst\b|\b(reserved|saved|kept|held) for @[\w-]+", re.I)
 # The issue tells contributors to claim it before starting ("Comment `/claim` here to get assigned"). Not taken,
