@@ -516,6 +516,29 @@ class ShipFollowup(FakeGitTest):
         self.assertEqual(e["shipped_at"], "2026-12-01T10:00:00Z")
         self.assertGreater(e["last_push"], "2026-12-01T10:00:00Z")
 
+    def test_followup_updates_the_pr_body_when_pr_md_changed(self):
+        d = self.add_followup()
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("Closes #7\n\nsize-guard-growth: +3 lines\n")
+        self.rules([["pr view https://github.com/o/r/pull/9 --json body", "Closes #7\r\n\r\nsize-guard-growth: +2 lines\n", 0],
+                    ["pr edit https://github.com/o/r/pull/9", "", 0],
+                    ["pr comment https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9#issuecomment-1\n", 0]])
+        self.assertIn("PR body updated", self.oss("ship", "a", "--yes").stdout)
+        self.assertEqual(self.gh_calls(), [
+            "pr view https://github.com/o/r/pull/9 --json body --jq .body",
+            "pr edit https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "pr.md"),
+            "pr comment https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "followup.md")])
+
+    def test_followup_leaves_an_unchanged_pr_body_alone(self):
+        d = self.add_followup()
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("Closes #7\n\nSame text.\n")
+        self.rules([["pr view https://github.com/o/r/pull/9 --json body", "Closes #7\r\n\r\nSame text.", 0],
+                    ["pr comment https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9#issuecomment-1\n", 0]])
+        self.oss("ship", "a", "--yes")
+        self.assertFalse(any(c.startswith("pr edit") for c in self.gh_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "shipped")
+
     def test_followup_stops_when_someone_pushed_to_the_pr_branch(self):
         d = self.add_followup()
         self.env["FAKE_GIT_FORK_AHEAD"] = "cab56cf Maintainer: Merge main and resolve conflicts\n"

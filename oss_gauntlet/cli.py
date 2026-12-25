@@ -715,6 +715,7 @@ def cmd_ship(led, cid, yes):
                      f"{e['branch']}, read what changed (it may already do what the follow-up does), build "
                      f"on top of it and rerun the gauntlet; nothing was pushed or posted")
         sh(["git", "push", "fork", e["branch"]], cwd=clone, capture=False)
+        sync_pr_body(e, d)
         sh(["gh", "pr", "comment", e["pr_url"], "--body-file", os.path.join(d, "followup.md")])
         os.rename(os.path.join(d, "followup.md"), os.path.join(d, f"followup-{int(time.time())}.md"))
         e.update(status="shipped", last_push=now())
@@ -739,6 +740,26 @@ def cmd_ship(led, cid, yes):
         e.update(status="shipped", pr_url=url, shipped_at=now(), last_push=now())
     save(led)
     print(f"\ndone: {e.get('pr_url') or e.get('comment_url')}")
+
+
+def sync_pr_body(e, d):
+    """On a follow-up, put pr.md back on the PR when the run edited it (2026-12-25: neomjs/neo#24932 bumped
+    its `size-guard-growth:` line, which the repo's CI reads from the PR body, and the PR kept the old one)."""
+    path = os.path.join(d, "pr.md")
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        want = f.read()
+    r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json", "body", "--jq", ".body"], text=True,
+                       capture_output=True)
+    if r.returncode != 0:
+        print(f"NOTE: could not read the PR body ({r.stderr.strip()[:200]}); left it as it is")
+        return
+    norm = lambda t: t.replace("\r\n", "\n").strip()
+    if norm(r.stdout) == norm(want):
+        return
+    sh(["gh", "pr", "edit", e["pr_url"], "--body-file", path])
+    print(f"PR body updated from {e['dir']}/pr.md")
 
 
 def pending_checks(rollup):
