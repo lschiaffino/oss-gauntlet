@@ -44,7 +44,8 @@
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
                           stop the suite as soon as someone else opens a PR or claims the issue
                           (exit 3). Appends the command, exit code and output tail to gauntlet.md
-                          and exits with the suite's code
+                          and exits with the suite's code. A failure that comes from the machine
+                          (Playwright's browsers not installed) is named with its fix
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why
@@ -2649,6 +2650,18 @@ def _stop_group(proc):
             continue
 
 
+SETUP_FAILURES = (
+    # 2026-12-25: neomjs/neo's component tests failed on a missing headless Chromium, not on the change
+    (re.compile(r"browserType\.launch: Executable doesn't exist"),
+     "Playwright's browsers are not installed: run `npx playwright install` in the clone and rerun"),
+)
+
+
+def setup_hints(out):
+    """Failures that come from the machine, not the change, with the fix."""
+    return [hint for pattern, hint in SETUP_FAILURES if pattern.search(out)]
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
@@ -2717,6 +2730,9 @@ def cmd_suite(args):
         block += ["", f"Stopped early: the issue was taken ({'; '.join(taken)})", ""]
     else:
         block += ["", "```", tail(out, 15), "```", "", f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
+        hints = setup_hints(out) if code else []
+        if hints:
+            block[-1:-1] = [f"Setup, not the change: {h}" for h in hints]
     path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
     sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
     with open(path, "a") as f:
@@ -2725,6 +2741,8 @@ def cmd_suite(args):
         print(f"stopped after {elapsed}: {ref} was taken: {'; '.join(taken)}")
         sys.exit(3)
     print(tail(out, 15))
+    for h in ([] if taken or not code else setup_hints(out)):
+        print(f"setup, not the change: {h}")
     print(f"suite exit {code} after {elapsed}; appended to contributions/{cid}/gauntlet.md")
     if code:
         sys.exit(code if 0 < code < 256 else 1)

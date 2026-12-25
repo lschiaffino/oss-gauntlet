@@ -915,6 +915,19 @@ class Suite(OssTest):
         self.assertIn("could not read o/r#7, the suite goes on", r.stdout)
         self.assertIn("could not be read", self.read(self.gauntlet))
 
+    def test_a_missing_playwright_browser_is_named_as_setup(self):
+        # 2026-12-25: neomjs/neo's component suite failed on a missing headless Chromium
+        self.answer(issue_detail())
+        r = self.oss("suite", "a", "--", "echo \"Error: browserType.launch: Executable doesn't exist at /x/chrome\"; exit 1",
+                     ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("setup, not the change: Playwright's browsers are not installed", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("Setup, not the change: Playwright's browsers are not installed: run `npx playwright install`", g)
+        self.assertIn("Result: exit 1, fail", g)
+        r = self.oss("suite", "a", "--", "echo '3 passed'")
+        self.assertNotIn("setup, not the change", r.stdout)
+
     def test_usage_and_unknown_package(self):
         r = self.oss("suite", "a", ok=False)
         self.assertIn("usage: oss suite", r.stderr)
