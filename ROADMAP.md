@@ -110,6 +110,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: flag a PR that conflicts with its base branch, and say so when it is already approved (2026-12-26: F3-Nation/f3-nation#2220 was approved and stuck on a conflict, and sync only showed the reviewer's comments)
 - [x] `ack`: a second ack keeps the checks and requests the first one covers (2026-12-26: acking taiga-ui#15639 again with a better note dropped its known red E2E check, so the next `sync` would flag it)
 - [x] `sync`: read the open PRs four at a time (2026-12-26: 10 open PRs took 14 s, one `gh` call after another, at the start of every run)
+- [x] `notes`: keep what a run learned about working in a repo, and point to it from `sync` and `new` (2026-12-26: three runs in one day dug through old transcripts for how to start F3-Nation/f3-nation's test databases)
 
 ## Tests
 

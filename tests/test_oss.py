@@ -3212,7 +3212,50 @@ class BrakeTest(OssTest):
         self.assertEqual((a["human_replied"], b["human_replied"]), (False, True))
 
 
+class Notes(OssTest):
+    def test_add_appends_dated_entries_that_read_back_in_any_case(self):
+        self.assertIn("no notes on O/r", self.oss("notes", "O/r", ok=False).stderr)
+        self.assertIn("noted in notes/O__r.md", self.oss("notes", "O/r", "add", "Postgres on 5433").stdout)
+        self.oss("notes", "o/R", "add", "run the suite in 3 shards")
+        self.assertEqual(os.listdir(os.path.join(self.home, "notes")), ["O__r.md"])
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.assertEqual(self.oss("notes", "o/r").stdout,
+                         f"# O/r\n\n## {today}\n\nPostgres on 5433\n\n## {today}\n\nrun the suite in 3 shards\n")
+
+    def test_add_reads_stdin_and_refuses_an_empty_note(self):
+        r = subprocess.run([sys.executable, OSS, "notes", "o/r", "add", "-"], env=self.env, text=True,
+                           capture_output=True, input="two\nlines\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("two\nlines", self.oss("notes", "o/r").stdout)
+        self.assertIn("empty note", self.oss("notes", "o/s", "add", " ", ok=False).stderr)
+        self.assertEqual(os.listdir(os.path.join(self.home, "notes")), ["o__r.md"])
+
+    def test_refuses_a_name_that_is_not_a_repo_and_unknown_arguments(self):
+        for args in (["../x/y"], ["o"], ["o/r", "add"], ["o/r", "remove", "x"], []):
+            self.assertIn("usage: oss notes", self.oss("notes", *args, ok=False).stderr)
+
+    def test_sync_points_to_the_notes_of_a_pr_that_needs_follow_up(self):
+        self.write_ledger([{"id": u, "type": "pr", "repo": "o/" + u, "status": "shipped", "pr_url": u} for u in "ab"])
+        pr = {"baseRefName": "main", "state": "OPEN", "reviewDecision": "", "comments": [], "reviews": [],
+              "statusCheckRollup": []}
+        self.rules([["pr view a", json.dumps(dict(pr, mergeable="CONFLICTING")), 0],
+                    ["pr view b", json.dumps(dict(pr, mergeable="MERGEABLE")), 0]])
+        for repo in ("o/a", "o/b"):
+            self.oss("notes", repo, "add", "x")
+        lines = self.oss("sync").stdout.splitlines()
+        self.assertIn("shipped    a <- needs follow-up: conflicts with main (see oss notes o/a)", lines)
+        self.assertIn("shipped    b", lines)
+
+
 class New(OssTest):
+    def test_new_points_to_the_notes_earlier_runs_left(self):
+        self.write_ledger([])
+        self.rules([["api repos/o/r/issues/", json.dumps({"title": "Crash", "state": "open"}), 0],
+                    ["api repos/o/r --jq", "main", 0]])
+        self.assertNotIn("oss notes", self.oss("new", "o/r#12").stdout)
+        self.oss("notes", "o/r", "add", "x")
+        self.assertIn("earlier runs left notes: oss notes o/r", self.oss("new", "o/r#13").stdout)
+
     def test_new_writes_the_package_meta_and_gauntlet(self):
         self.write_ledger([])
         issue = {"title": "Crash when the config file is empty!", "state": "open",

@@ -101,6 +101,11 @@
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
+  oss notes <o/r> [add "text"]
+                          what a run learned about working in that repo (how to start its test
+                          database, which checks can't run here), kept in notes/<owner>__<name>.md.
+                          add appends a dated entry ("-" reads it from stdin). `new` and `sync`
+                          point to the notes when the repo comes up again. Keep passwords out
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README, AI policy and contributing pages anywhere in the repo
                           (docs sites), the workflows (and the org's .github) and flag AI
@@ -414,6 +419,37 @@ def cmd_blocklist(args):
     print(f"{args[1]} added to the blocklist in {os.path.basename(path)}")
 
 
+def notes_path(repo):
+    """The notes file of owner/name. GitHub names ignore case, so an existing file in another case wins."""
+    name = repo.replace("/", "__") + ".md"
+    folder = os.path.join(HOME, "notes")
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if f.lower() == name.lower():
+            return os.path.join(folder, f)
+    return os.path.join(folder, name)
+
+
+def cmd_notes(args):
+    if not args or not re.fullmatch(r"[\w.-]+/[\w.-]+", args[0]) or \
+            not (len(args) == 1 or (len(args) == 3 and args[1] == "add")):
+        sys.exit('usage: oss notes <owner/name> [add "text" | add -]')
+    repo, path = args[0], notes_path(args[0])
+    if len(args) == 1:
+        if not os.path.exists(path):
+            sys.exit(f"no notes on {repo}")
+        with open(path) as f:
+            print(f.read().rstrip())
+        return
+    text = (sys.stdin.read() if args[2] == "-" else args[2]).strip()
+    if not text:
+        sys.exit("empty note")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fresh = not os.path.exists(path)
+    with open(path, "a") as f:
+        f.write((f"# {repo}\n" if fresh else "") + f"\n## {datetime.now().strftime('%Y-%m-%d')}\n\n{text}\n")
+    print(f"noted in notes/{os.path.basename(path)}")
+
+
 ISSUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
@@ -556,6 +592,8 @@ def cmd_new(ref, slug=None):
     with open(os.path.join(pkg, "gauntlet.md"), "w") as f:
         f.write(f"# Gauntlet: {owner}/{name}#{number}\n\n{title}\n{meta['issue_url']}\n")
     print(f"created contributions/{cid}/ (meta.json, gauntlet.md); fill in the score and the title of the PR")
+    if os.path.exists(notes_path(f"{owner}/{name}")):
+        print(f"  earlier runs left notes: oss notes {owner}/{name}")
     if os.path.isdir(os.path.join(HOME, clone)):
         print(f"  git -C {clone} fetch origin && git -C {clone} checkout -b {branch} origin/{base}")
     else:
@@ -1162,6 +1200,8 @@ def sync_pr(e):
     if e.get("needs_followup") and e["status"] == "shipped":
         reasons = "; ".join(e.get("followup_reasons") or [])
         flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
+        if os.path.exists(notes_path(e["repo"])):
+            flag += f" (see oss notes {e['repo']})"
     elif e["status"] == "shipped" and e.get("queue_failures"):
         flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
     elif e["status"] == "shipped" and e.get("auth_waits"):
@@ -3096,6 +3136,8 @@ def main(argv):
         cmd_today(a[1:])
     elif c == "blocklist":
         cmd_blocklist(a[1:])
+    elif c == "notes":
+        cmd_notes(a[1:])
     elif c == "ack" and len(a) > 1:
         cmd_ack(led, a[1], a[2] if len(a) > 2 else None)
     elif c == "baseline":

@@ -113,6 +113,8 @@ oss cleanup             delete forks of repos where nothing of ours is still ope
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
 oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
 oss policy <o/r>        flag AI restrictions, co-author trailer bans, claim-first, CLA, DCO
+oss notes <o/r> [add "text"]
+                        how to work in a repo, kept from one run to the next
 oss search [topic]...   label searches of the interests.yaml topics, filtered by the repo rules
 oss brake               the volume brake (closed-unmerged, merge rate, silent PRs) and today's target
 ```
