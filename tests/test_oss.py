@@ -2197,14 +2197,14 @@ class Repos(OssTest):
 
 
 def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=(), body="It breaks.",
-                 author="rep", opened=5):
+                 author="rep", opened=5, labels=("good first issue",)):
     """GraphQL answer for `oss issue`. closing/crossrefs: (url, state, author[, willClose[, body]]); comments: (login, days_ago, body)."""
     pr = lambda u, st, a: {"url": u, "state": st, "author": {"login": a}}
     ago = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({"data": {"repository": {"issue": {
         "title": "Bug", "state": state, "createdAt": ago(opened), "url": "https://github.com/o/r/issues/7",
         "body": body, "author": {"login": author},
-        "labels": {"nodes": [{"name": "good first issue"}]},
+        "labels": {"nodes": [{"name": l} for l in labels]},
         "assignees": {"nodes": [{"login": a} for a in assignees]},
         "closedByPullRequestsReferences": {"nodes": [pr(*x) for x in closing]},
         "timelineItems": {"nodes": [{"willCloseTarget": x[3] if len(x) > 3 else False,
@@ -2230,6 +2230,15 @@ class Issue(OssTest):
     def test_closed_or_assigned_is_taken(self):
         self.assertIn("issue is closed", self.run_issue(issue_detail(state="CLOSED")))
         self.assertIn("assigned to bob", self.run_issue(issue_detail(assignees=["bob", "me"])))
+
+    def test_a_claimed_label_is_taken(self):
+        # lacs-project/sysknife#972 (2026-12-25): labeled "claimed", nobody assigned, and it read as free
+        for label in ("claimed", "Status: In Progress", "in-progress", "WIP"):
+            out = self.run_issue(issue_detail(labels=["bug", label]))
+            self.assertIn(f'taken: labeled "{label}"', out)
+        for label in ("unclaimed", "needs claim", "help wanted"):
+            self.assertTrue(self.run_issue(issue_detail(labels=[label])).strip().endswith("free"), label)
+        self.assertTrue(self.run_issue(issue_detail(labels=["claimed"], assignees=["me"])).strip().endswith("free"))
 
     def test_open_linked_pr_by_someone_else_is_taken(self):
         out = self.run_issue(issue_detail(closing=[("https://x/pull/1", "OPEN", "bob")],

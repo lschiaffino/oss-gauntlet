@@ -58,7 +58,7 @@
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
-  oss issue <o/r#N|id>    is the issue free? assignees, linked PRs, open PRs that mention it,
+  oss issue <o/r#N|id>    is the issue free? assignees, a "claimed" / "in progress" label, linked PRs, open PRs that mention it,
                           and claims ("I'm working on this", /take), offers ("happy to send
                           a PR", also in the issue itself) or a maintainer holding it for someone
                           ("@bob this one is yours first") in the last 30 days, issues or PRs
@@ -1612,6 +1612,9 @@ def fixes_issue(body, number):
     return bool(re.search(rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:?\s+#{number}\b", body, re.I))
 
 
+CLAIMED_LABEL = re.compile(r"(status|state)?\W*(claimed|taken|in[ -]?progress|wip|work in progress)", re.I)
+
+
 def issue_report(issue, open_mentions, login, now_=None):
     """(free, lines): whether nobody else holds the issue, and the evidence, one line each."""
     now_ = now_ or datetime.now(timezone.utc)
@@ -1622,6 +1625,9 @@ def issue_report(issue, open_mentions, login, now_=None):
     others = [a["login"] for a in issue["assignees"]["nodes"] if (a.get("login") or "").lower() != login]
     if others:
         blockers.append(f"assigned to {', '.join(others)}")
+    if not issue["assignees"]["nodes"]:
+        # with us as the assignee, the label talks about us
+        blockers += [f"labeled \"{l['name']}\"" for l in issue["labels"]["nodes"] if CLAIMED_LABEL.fullmatch(l["name"].strip())]
     number = re.search(r"/(\d+)$", issue.get("url") or "")
     number = int(number.group(1)) if number else None
     prs = {}
