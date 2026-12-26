@@ -955,12 +955,75 @@ class Suite(OssTest):
         r = self.oss("suite", "a", "--", "echo \"Error: browserType.launch: Executable doesn't exist at /x/chrome\"; exit 1",
                      ok=False)
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn("setup, not the change: Playwright's browsers are not installed", r.stdout)
+        self.assertIn("probably setup, not the change: Playwright's browsers are not installed", r.stdout)
         g = self.read(self.gauntlet)
-        self.assertIn("Setup, not the change: Playwright's browsers are not installed: run `npx playwright install`", g)
+        self.assertIn("Probably setup, not the change: Playwright's browsers are not installed: run `npx playwright install`", g)
         self.assertIn("Result: exit 1, fail", g)
         r = self.oss("suite", "a", "--", "echo '3 passed'")
         self.assertNotIn("setup, not the change", r.stdout)
+
+    def monorepo(self, touch="packages/app/src/new.ts", dist_age=100):
+        """packages/lib with a dist/ dist_age seconds older than its src/, and a branch that adds `touch`."""
+        clone = os.path.join(self.home, "work", "r")
+
+        def git(*cmd):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *cmd], cwd=clone, check=True,
+                           capture_output=True)
+
+        def write(path, text="export {}\n"):
+            path = os.path.join(clone, path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+            return path
+
+        git("checkout", "main")
+        write(".gitignore", "dist/\n")
+        for p in ("app", "lib"):
+            write(f"packages/{p}/package.json", "{}\n")
+        write("packages/app/src/use.ts")
+        src = write("packages/lib/src/index.ts")
+        git("add", "-A")
+        git("commit", "-m", "packages")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("checkout", "-B", "fix/1")
+        dist = write("packages/lib/dist/index.d.ts")
+        now = time.time()
+        os.utime(src, (now, now))
+        os.utime(dist, (now - dist_age, now - dist_age))
+        write(touch)
+        self.answer(issue_detail())
+
+    def tsc(self, line="packages/lib/src/index.ts(1,2): error TS2305: no exported member 'x'"):
+        r = self.oss("suite", "a", "--", f"echo \"{line}\"; exit 2", ok=False)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        return r.stdout
+
+    def test_a_typecheck_that_fails_on_a_stale_dist_is_named(self):
+        # 2026-12-23: tsc failed in packages the change never touched, on a dist/ left by an older run
+        self.monorepo()
+        self.assertIn("(packages/lib): rebuild them and rerun", self.tsc())
+        self.assertIn("(packages/lib): rebuild them and rerun", self.read(self.gauntlet))
+
+    def test_a_pretty_error_relative_to_the_package_counts_too(self):
+        self.monorepo()
+        self.assertIn("(packages/lib): rebuild", self.tsc("src/index.ts:1:2 - error TS2305: no exported member"))
+
+    def test_no_stale_dist_warning_when_it_does_not_apply(self):
+        self.monorepo(dist_age=-100)
+        self.assertNotIn("rebuild", self.tsc())
+
+    def test_no_stale_dist_warning_for_errors_in_a_package_the_diff_touches(self):
+        self.monorepo()
+        self.assertNotIn("rebuild", self.tsc("packages/app/src/use.ts(1,2): error TS2322: wrong type"))
+
+    def test_no_stale_dist_warning_when_the_diff_touches_the_stale_package(self):
+        self.monorepo(touch="packages/lib/src/new.ts")
+        self.assertNotIn("rebuild", self.tsc())
+
+    def test_no_stale_dist_warning_for_a_failure_that_is_not_tsc(self):
+        self.monorepo()
+        self.assertNotIn("rebuild", self.tsc("AssertionError: 1 != 2"))
 
     def test_usage_and_unknown_package(self):
         r = self.oss("suite", "a", ok=False)

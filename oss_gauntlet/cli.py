@@ -46,7 +46,8 @@
                           stop the suite as soon as someone else opens a PR or claims the issue
                           (exit 3). Appends the command, exit code and output tail to gauntlet.md
                           and exits with the suite's code. A failure that comes from the machine
-                          (Playwright's browsers not installed) is named with its fix
+                          (Playwright's browsers not installed, tsc errors next to a dist/ older than
+                          its src/ in a package the diff doesn't touch) is named with its fix
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
@@ -2715,6 +2716,63 @@ def setup_hints(out):
     return [hint for pattern, hint in SETUP_FAILURES if pattern.search(out)]
 
 
+# tsc prints "a/b.ts(3,5): error TS2305" (plain) or "a/b.ts:3:5 - error TS2305" (pretty)
+TSC_ERROR = re.compile(r"^(?:[\w@/.-]+:\s+)?(\S+?\.[cm]?tsx?)(?:\(\d+,\d+\):|:\d+:\d+ -) error TS\d+", re.M)
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _newest(top):
+    """The newest mtime of the files under top, 0 when there are none."""
+    newest = 0
+    for d, dirs, files in os.walk(top):
+        dirs[:] = [x for x in dirs if x != "node_modules"]
+        for f in files:
+            try:
+                newest = max(newest, os.stat(os.path.join(d, f)).st_mtime)
+            except OSError:
+                pass
+    return newest
+
+
+def stale_dists(clone, base, out):
+    """Packages with a dist/ older than their src/, when tsc failed and the diff touches neither the files it
+    complains about nor those packages. An old build in the clone, reused across runs, looks like a broken base."""
+    failed = set(TSC_ERROR.findall(ANSI.sub("", out)))
+    start = base_ref(clone, base) if failed else None
+    if not start:
+        return []
+
+    def git(*cmd):
+        r = subprocess.run(["git", *cmd], cwd=clone, text=True, capture_output=True)
+        return r.stdout.splitlines() if r.returncode == 0 else []
+
+    packages = {os.path.dirname(f) for f in git("ls-files", "package.json", "**/package.json")}
+
+    def owner(path):
+        d = os.path.dirname(path)
+        while d and d not in packages:
+            d = os.path.dirname(d)
+        return d
+
+    # committed, uncommitted and new files
+    changed = git("diff", "--name-only", start) + git("ls-files", "--others", "--exclude-standard")
+    touched = {owner(f) for f in changed}
+    # tsc prints paths relative to the package it ran in, so match a file by its end
+    tracked = git("ls-files")
+    for f in failed:
+        f = re.sub(r"^(\.\.?/)+", "", f)
+        owners = {owner(t) for t in tracked if t == f or t.endswith("/" + f)}
+        if owners and owners <= touched:
+            return []
+    stale = []
+    for p in sorted(packages - touched):
+        dist, src = os.path.join(clone, p, "dist"), os.path.join(clone, p, "src")
+        built = _newest(dist) if os.path.isdir(dist) and os.path.isdir(src) else 0
+        if built and _newest(src) > built:
+            stale.append(p or ".")
+    return stale
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
@@ -2784,8 +2842,12 @@ def cmd_suite(args):
     else:
         block += ["", "```", tail(out, 15), "```", "", f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
         hints = setup_hints(out) if code else []
+        stale = stale_dists(clone, meta.get("base") or "main", out) if code else []
+        if stale:
+            hints.append(f"tsc failed and dist/ is older than src/ in packages the diff doesn't touch "
+                         f"({', '.join(stale)}): rebuild them and rerun before blaming the change")
         if hints:
-            block[-1:-1] = [f"Setup, not the change: {h}" for h in hints]
+            block[-1:-1] = [f"Probably setup, not the change: {h}" for h in hints]
     path = os.path.join(HOME, "contributions", cid, "gauntlet.md")
     sep = "\n" if os.path.exists(path) and os.path.getsize(path) else ""
     with open(path, "a") as f:
@@ -2794,8 +2856,8 @@ def cmd_suite(args):
         print(f"stopped after {elapsed}: {ref} was taken: {'; '.join(taken)}")
         sys.exit(3)
     print(tail(out, 15))
-    for h in ([] if taken or not code else setup_hints(out)):
-        print(f"setup, not the change: {h}")
+    for h in hints:
+        print(f"probably setup, not the change: {h}")
     print(f"suite exit {code} after {elapsed}; appended to contributions/{cid}/gauntlet.md")
     if code:
         sys.exit(code if 0 < code < 256 else 1)
