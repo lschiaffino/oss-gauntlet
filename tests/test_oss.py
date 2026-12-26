@@ -1219,6 +1219,36 @@ class Sync(OssTest):
         self.write_ledger(led["entries"])
         self.assertIn("conflicts with main", self.oss("sync").stdout)
 
+    def test_sync_names_the_conflicting_files(self):
+        clone = os.path.join(self.home, "work", "r")
+        os.makedirs(os.path.dirname(clone))
+        make_checkout(clone, "fix/1")
+        fork, upstream = clone + ".fork", clone + ".upstream"
+        git("init", "-q", "--bare", fork, cwd=self.home)
+        git("remote", "add", "fork", fork, cwd=clone)
+        git("push", "-q", "fork", "fix/1", cwd=clone)
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "branch": "fix/1", "clone": "work/r"}])
+        self.rules([["pr view A", self.pr("OPEN", base="main", mergeable="CONFLICTING"), 0]])
+        self.assertIn("conflicts with main\n", self.oss("sync").stdout)  # git merges it: nothing to name
+
+        with open(os.path.join(upstream, "lib.py"), "a") as f:
+            f.write("z = 3\n")
+        git("commit", "-q", "-am", "main moves", cwd=upstream)
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=clone)
+        self.assertIn("conflicts with main in lib.py\n", self.oss("sync").stdout)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=clone), head)
+        self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=clone), b"")
+
+        # a maintainer pushed to the PR's branch: the clone has to take that before anything else
+        other = clone + ".other"
+        git("clone", "-q", "-b", "fix/1", fork, other, cwd=self.home)
+        git("commit", "-q", "--allow-empty", "-m", "Merge main", cwd=other)
+        git("push", "-q", "origin", "fix/1", cwd=other)
+        out = self.oss("sync").stdout
+        self.assertIn("in lib.py; the fork's branch has 1 commit(s) the clone doesn't, pull them first: ", out)
+        self.assertIn("t: Merge main", out)
+
     def test_sync_flags_failing_checks(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         checks = [{"name": "test", "conclusion": "FAILURE"}, {"name": "lint", "conclusion": "SUCCESS"}]

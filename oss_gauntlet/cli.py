@@ -13,7 +13,7 @@
                           open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
-                          and conflicts with the base branch, with the reason), then clean up forks
+                          and conflicts with the base branch, naming the files), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed issue, a pull request
@@ -1125,6 +1125,33 @@ def cmd_ack(led, cid, note=None):
     print(f"{cid} acked" + (f": {'; '.join(reasons)}" if reasons else ""))
 
 
+def conflict_detail(e, base):
+    """" in a.ts, b.ts; the fork's branch has 1 commit(s) the clone doesn't: ..." for a PR GitHub calls
+    conflicting, from a trial merge that touches neither the clone's files nor its branches. Empty without a
+    clone, or when git can't tell: the conflict itself is flagged either way."""
+    clone = os.path.join(HOME, e["clone"]) if e.get("clone") else ""
+    branch = e.get("branch")
+    if not clone or not branch or not base or not os.path.isdir(clone):
+        return ""
+    run = lambda *cmd: subprocess.run(["git", *cmd], cwd=clone, text=True, capture_output=True)
+    theirs = fork_commits_missing(clone, branch)
+    if run("branch", "--show-current").stdout.strip() != branch:
+        theirs = []  # compared with another branch, our own commits would look like someone else's
+    files = []
+    if run("fetch", "-q", "origin", base).returncode == 0:
+        r = run("-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages",
+                f"fork/{branch}", f"origin/{base}")
+        if r.returncode == 1:  # 0 is a clean merge, anything else an error (a shallow clone with no common base)
+            files = r.stdout.splitlines()[1:]
+    out = ""
+    if files:
+        more = f" and {len(files) - 5} more" if len(files) > 5 else ""
+        out = " in " + ", ".join(files[:5]) + more
+    if theirs:
+        out += f"; the fork's branch has {len(theirs)} commit(s) the clone doesn't, pull them first: {theirs[0]}"
+    return out
+
+
 SYNC_WORKERS = 4  # few on purpose: GitHub throttles bursts of parallel calls
 
 
@@ -1182,7 +1209,7 @@ def sync_pr(e):
             why.append("changes requested")
         if conflict:
             approved = "approved, but " if pr.get("reviewDecision") == "APPROVED" else ""
-            why.append(f"{approved}conflicts with {base or 'the base branch'}")
+            why.append(f"{approved}conflicts with {base or 'the base branch'}{conflict_detail(e, base)}")
         if closing:
             why.append(f"a bot will close it ({closing})")
         if clashes:
