@@ -1154,6 +1154,26 @@ class Sync(OssTest):
         self.assertEqual((a["status"], a["merged_at"]), ("merged", "2026-01-02T00:00:00Z"))
         self.assertEqual((b["status"], b["closed_at"]), ("closed", "2026-01-03T00:00:00Z"))
 
+    def test_sync_reads_prs_side_by_side_and_reports_them_in_ledger_order(self):
+        self.write_ledger([{"id": u, "type": "pr", "repo": "o/" + u, "status": "shipped", "pr_url": u} for u in "ABCD"])
+        # A answers only once D was asked too, so reading them one by one would leave A unread.
+        gh = os.path.join(self.home, "fakebin", "gh")
+        with open(gh) as f:
+            code = f.read()
+        with open(gh, "w") as f:
+            f.write(code.replace("flaky = ", textwrap.dedent("""\
+                import time
+                deadline = time.time() + 10
+                while args.startswith("pr view A") and "pr view D" not in open(os.environ["FAKE_GH_LOG"]).read():
+                    if time.time() > deadline:
+                        sys.exit(1)
+                    time.sleep(0.02)
+                flaky = """), 1))
+        self.rules([["pr view", self.pr("OPEN"), 0]])
+        lines = [l for l in self.oss("sync").stdout.splitlines() if l.startswith(("shipped", "could not"))]
+        self.assertEqual(lines, ["shipped    " + u for u in "ABCD"])
+        self.assertTrue(all(e["synced_at"] for e in self.ledger()["entries"]))
+
     def test_sync_flags_new_review_comments_from_others(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])

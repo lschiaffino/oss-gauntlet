@@ -137,6 +137,7 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 
@@ -1086,87 +1087,96 @@ def cmd_ack(led, cid, note=None):
     print(f"{cid} acked" + (f": {'; '.join(reasons)}" if reasons else ""))
 
 
+SYNC_WORKERS = 4  # few on purpose: GitHub throttles bursts of parallel calls
+
+
+def sync_pr(e):
+    """Refresh a shipped PR's ledger entry from GitHub and return its line for the report."""
+    r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
+                        "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable"],
+                       text=True, capture_output=True)
+    if r.returncode != 0:
+        return f"could not read {e['pr_url']}"
+    pr = json.loads(r.stdout)
+    found = complaints(pr["comments"] + pr["reviews"])
+    if found:
+        e["complaints"] = found
+    if pr["state"] == "MERGED":
+        e.update(status="merged", merged_at=pr.get("mergedAt"))
+    elif pr["state"] == "CLOSED":
+        e.update(status="closed", closed_at=pr.get("closedAt"))
+        if not e.get("closed_by"):
+            e["closed_by"] = closed_by(e["pr_url"])
+    else:
+        since = max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
+        people = [c for c in pr["comments"] + pr["reviews"]
+                  if (c.get("author") or {}).get("login") != me()
+                  and not is_bot((c.get("author") or {}).get("login"))]
+        e["human_replied"] = bool(people)
+        new = [c for c in people if (c.get("createdAt") or c.get("submittedAt") or "") > since]
+        failing = failing_checks(pr.get("statusCheckRollup"))
+        base = pr.get("baseRefName") or e.get("base")
+        if failing and base:
+            on_base = base_failing(e["repo"], base)
+            e["base_failing_checks"] = sorted(n for n in failing if n in on_base)
+            failing = [n for n in failing if n not in on_base]
+        if acked(e):
+            failing = [n for n in failing if n not in (e.get("acked_checks") or [])]
+        changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
+        clashes = rule_clashes(new)
+        e["rule_clashes"] = clashes
+        other = superseded_by(e)
+        e["superseded_by"] = other
+        if acked(e) and e.get("acked_superseded"):
+            other = None
+        closing = closing_notice(pr["comments"], since)
+        # GitHub answers UNKNOWN while it works the merge out: only a sure conflict counts.
+        conflict = pr.get("mergeable") == "CONFLICTING" and not (acked(e) and e.get("acked_conflict"))
+        e["needs_followup"] = bool(new or failing or changes or other or closing or conflict)
+        e["failing_checks"] = failing
+        e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
+        e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
+        why = []
+        if new:
+            who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
+            why.append("comments from " + ", ".join(who))
+        if changes:
+            why.append("changes requested")
+        if conflict:
+            approved = "approved, but " if pr.get("reviewDecision") == "APPROVED" else ""
+            why.append(f"{approved}conflicts with {base or 'the base branch'}")
+        if closing:
+            why.append(f"a bot will close it ({closing})")
+        if clashes:
+            words = ", ".join(sorted({f"{c['author']}: \"{c['words']}\"" for c in clashes}))
+            why.append(f"asks for something RULES.md forbids ({words}): the owner decides")
+        if failing:
+            why.append("failing " + ", ".join(n or "?" for n in failing))
+        if other:
+            asked = maintainer_asked(new)
+            why.append(f"superseded by {other}, but {asked} (do what it asks before closing ours)" if asked
+                       else f"superseded by {other} (the issue is closed: close ours or ask)")
+        e["followup_reasons"] = why
+    e["synced_at"] = now()
+    flag = ""
+    if e.get("needs_followup") and e["status"] == "shipped":
+        reasons = "; ".join(e.get("followup_reasons") or [])
+        flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
+    elif e["status"] == "shipped" and e.get("queue_failures"):
+        flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
+    elif e["status"] == "shipped" and e.get("auth_waits"):
+        flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
+    return f"{e['status']:10} {e['pr_url']}{flag}"
+
+
 def cmd_sync(led):
     recheck_ready(led)
-    for e in led["entries"]:
-        if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
-            continue
-        r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable"],
-                           text=True, capture_output=True)
-        if r.returncode != 0:
-            print(f"could not read {e['pr_url']}")
-            continue
-        pr = json.loads(r.stdout)
-        found = complaints(pr["comments"] + pr["reviews"])
-        if found:
-            e["complaints"] = found
-        if pr["state"] == "MERGED":
-            e.update(status="merged", merged_at=pr.get("mergedAt"))
-        elif pr["state"] == "CLOSED":
-            e.update(status="closed", closed_at=pr.get("closedAt"))
-            if not e.get("closed_by"):
-                e["closed_by"] = closed_by(e["pr_url"])
-        else:
-            since = max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
-            people = [c for c in pr["comments"] + pr["reviews"]
-                      if (c.get("author") or {}).get("login") != me()
-                      and not is_bot((c.get("author") or {}).get("login"))]
-            e["human_replied"] = bool(people)
-            new = [c for c in people if (c.get("createdAt") or c.get("submittedAt") or "") > since]
-            failing = failing_checks(pr.get("statusCheckRollup"))
-            base = pr.get("baseRefName") or e.get("base")
-            if failing and base:
-                on_base = base_failing(e["repo"], base)
-                e["base_failing_checks"] = sorted(n for n in failing if n in on_base)
-                failing = [n for n in failing if n not in on_base]
-            if acked(e):
-                failing = [n for n in failing if n not in (e.get("acked_checks") or [])]
-            changes = pr.get("reviewDecision") == "CHANGES_REQUESTED" and not (acked(e) and e.get("acked_changes"))
-            clashes = rule_clashes(new)
-            e["rule_clashes"] = clashes
-            other = superseded_by(e)
-            e["superseded_by"] = other
-            if acked(e) and e.get("acked_superseded"):
-                other = None
-            closing = closing_notice(pr["comments"], since)
-            # GitHub answers UNKNOWN while it works the merge out: only a sure conflict counts.
-            conflict = pr.get("mergeable") == "CONFLICTING" and not (acked(e) and e.get("acked_conflict"))
-            e["needs_followup"] = bool(new or failing or changes or other or closing or conflict)
-            e["failing_checks"] = failing
-            e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
-            e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
-            why = []
-            if new:
-                who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
-                why.append("comments from " + ", ".join(who))
-            if changes:
-                why.append("changes requested")
-            if conflict:
-                approved = "approved, but " if pr.get("reviewDecision") == "APPROVED" else ""
-                why.append(f"{approved}conflicts with {base or 'the base branch'}")
-            if closing:
-                why.append(f"a bot will close it ({closing})")
-            if clashes:
-                words = ", ".join(sorted({f"{c['author']}: \"{c['words']}\"" for c in clashes}))
-                why.append(f"asks for something RULES.md forbids ({words}): the owner decides")
-            if failing:
-                why.append("failing " + ", ".join(n or "?" for n in failing))
-            if other:
-                asked = maintainer_asked(new)
-                why.append(f"superseded by {other}, but {asked} (do what it asks before closing ours)" if asked
-                           else f"superseded by {other} (the issue is closed: close ours or ask)")
-            e["followup_reasons"] = why
-        e["synced_at"] = now()
-        flag = ""
-        if e.get("needs_followup") and e["status"] == "shipped":
-            reasons = "; ".join(e.get("followup_reasons") or [])
-            flag = " <- needs follow-up" + (f": {reasons}" if reasons else "")
-        elif e["status"] == "shipped" and e.get("queue_failures"):
-            flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
-        elif e["status"] == "shipped" and e.get("auth_waits"):
-            flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
-        print(f"{e['status']:10} {e['pr_url']}{flag}")
+    shipped = [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("pr_url")]
+    if shipped:
+        me()  # asked once here, not once per worker
+    with ThreadPoolExecutor(SYNC_WORKERS) as pool:
+        for line in pool.map(sync_pr, shipped):
+            print(line)
     save(led)
 
 
