@@ -103,6 +103,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
 - [x] `ship`: upload the screenshots a PR body links (`images/<file>` in the package) to a branch of their own on the fork (2026-12-26: ONEARMY/community-platform closes UI changes without screenshots, and gh can't attach files)
 - [x] `search`: wait out GitHub's rate limit instead of dropping the call (2026-12-26: `search` and `search --fresh` side by side lost 11 searches to HTTP 403)
+- [x] `sync`: flag a bot comment that says the PR will be closed for inactivity (2026-12-26: F3-Nation/f3-nation#2220 was a day from closing and sync skipped the notice as a bot report)
 - [x] `ready --no-ci`: mark a draft ready when the repo starts an outside PR's CI only after that (2026-12-26: F3-Nation/f3-nation#2220 sat a week as a draft waiting for checks, and its bot was a day from closing it)
 - [x] `issue`: a maintainer's last word that it's fixed ("Fixed in the `master` branch") takes the issue (2026-12-26: freescout#5937 waits open for the release and `issue` said free)
 

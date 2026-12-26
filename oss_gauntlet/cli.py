@@ -1045,6 +1045,21 @@ def maintainer_asked(new):
     return None
 
 
+WILL_CLOSE = re.compile(r"\b(will|going to|shall) (be (automatically |auto-?)?closed\b(?! by)|(automatically |auto-?)?close (this|it|the (pr|pull request))\b)", re.I)
+
+
+def closing_notice(items, since):
+    """The newest bot comment after `since` that says the PR will be closed for inactivity, as
+    `bot: "sentence"`, or None. Other bot comments are reports, but this one has a deadline:
+    F3-Nation/f3-nation#2220 (2026-12-26) was a day from being closed and sync said nothing."""
+    late = [c for c in items if is_bot((c.get("author") or {}).get("login")) and (c.get("createdAt") or "") > since]
+    for c in sorted(late, key=lambda c: c["createdAt"], reverse=True):
+        for line in (c.get("body") or "").splitlines():
+            if WILL_CLOSE.search(line):
+                return f"{c['author']['login']}: \"{line.strip().replace('**', '')[:140]}\""
+    return None
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -1108,7 +1123,8 @@ def cmd_sync(led):
             e["superseded_by"] = other
             if acked(e) and e.get("acked_superseded"):
                 other = None
-            e["needs_followup"] = bool(new or failing or changes or other)
+            closing = closing_notice(pr["comments"], since)
+            e["needs_followup"] = bool(new or failing or changes or other or closing)
             e["failing_checks"] = failing
             e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
             e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
@@ -1118,6 +1134,8 @@ def cmd_sync(led):
                 why.append("comments from " + ", ".join(who))
             if changes:
                 why.append("changes requested")
+            if closing:
+                why.append(f"a bot will close it ({closing})")
             if clashes:
                 words = ", ".join(sorted({f"{c['author']}: \"{c['words']}\"" for c in clashes}))
                 why.append(f"asks for something RULES.md forbids ({words}): the owner decides")

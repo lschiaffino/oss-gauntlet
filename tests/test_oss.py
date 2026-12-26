@@ -1166,6 +1166,20 @@ class Sync(OssTest):
         self.rules([["pr view A", self.pr("OPEN", comments=comments), 0]])
         self.assertIn("needs follow-up", self.oss("sync").stdout)
 
+    def test_sync_flags_a_bot_that_will_close_the_pr(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        notice = "This PR has been waiting on you.\n\nIf nothing changes, it will be closed on or after **2026-01-09**."
+        bot = lambda at, body: {"author": {"login": "github-actions"}, "createdAt": at, "body": body}
+        self.rules([["pr view A", self.pr("OPEN", comments=[
+            bot("2026-01-05T00:00:00Z", notice), bot("2026-01-06T00:00:00Z", "Merging this will close #12, and #13 will be closed by #14.")]), 0]])
+        self.assertIn('needs follow-up: a bot will close it (github-actions: "If nothing changes, it will be '
+                      'closed on or after 2026-01-09.")', self.oss("sync").stdout)
+        self.oss("ack", "a", "pinged the maintainer")
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+        self.rules([["pr view A", self.pr("OPEN", comments=[bot("2026-01-01T00:00:00Z", notice)]), 0]])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)  # older than our last push
+
     def test_sync_flags_failing_checks(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
         checks = [{"name": "test", "conclusion": "FAILURE"}, {"name": "lint", "conclusion": "SUCCESS"}]
