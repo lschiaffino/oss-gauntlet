@@ -25,8 +25,11 @@
                           changes. Screenshots go in contributions/<id>/images/ and pr.md links
                           them as images/<file>: they are uploaded to a branch of their own on the
                           fork, never into the PR's diff
-  oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
-                          (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
+  oss ready <id> [--no-ci] [--yes]
+                          mark a draft PR ready for review once its checks finished green
+                          (repos like F3-Nation ask outside PRs to open as drafts until CI ran).
+                          --no-ci: also when no check ran at all, for a repo that starts an
+                          outside PR's CI only after it is ready; red or running checks still refuse
   oss reproduce <id> [--check] <fix path>... -- <test command>
                           gate 1: put only the fix files back to the base branch, run the test
                           (must fail), restore them even when interrupted, run it again (must
@@ -825,8 +828,8 @@ def pending_checks(rollup):
     return out
 
 
-def cmd_ready(led, cid, yes):
-    """Mark a draft PR ready for review, but only once its CI finished green."""
+def cmd_ready(led, cid, yes, no_ci=False):
+    """Mark a draft PR ready for review, but only once its CI finished green (no_ci: or never started)."""
     e = find(led, cid)
     if e.get("status") != "shipped" or not e.get("pr_url"):
         sys.exit(f"{cid} is '{e.get('status')}', not an open PR")
@@ -841,8 +844,9 @@ def cmd_ready(led, cid, yes):
     running = pending_checks(pr.get("statusCheckRollup"))
     if running:
         sys.exit(f"checks still running: {', '.join(running)}")
-    if not pr.get("statusCheckRollup"):
-        sys.exit("no checks ran yet (the first CI run of an outside PR may wait for a maintainer to approve it)")
+    if not pr.get("statusCheckRollup") and not no_ci:
+        sys.exit("no checks ran yet (the first CI run of an outside PR may wait for a maintainer to approve it). "
+                 "If the repo's docs say CI starts after the PR is ready, use --no-ci")
     confirm(f"Mark {e['pr_url']} ready for review?", yes)
     sh(["gh", "pr", "ready", e["pr_url"]])
     e.update(ready_at=now())
@@ -3024,7 +3028,7 @@ def main(argv):
     elif c == "ship" and len(a) > 1:
         cmd_ship(led, a[1], "--yes" in a)
     elif c == "ready" and len(a) > 1:
-        cmd_ready(led, a[1], "--yes" in a)
+        cmd_ready(led, a[1], "--yes" in a, "--no-ci" in a)
     elif c == "repos" and len(a) > 1:
         cmd_repos(a[1:])
     elif c == "issue" and len(a) > 1:

@@ -2007,6 +2007,17 @@ class Ready(OssTest):
         self.assertIn("no checks ran yet", self.oss("ready", "a", "--yes", ok=False).stderr)
         self.assertNotIn("pr ready https://github.com/o/r/pull/9", self.gh_calls())
 
+    def test_no_ci_marks_ready_only_when_no_check_ran(self):
+        self.setup_pr(statusCheckRollup=[{"name": "lint", "conclusion": "FAILURE"}])
+        self.assertIn("checks failing: lint", self.oss("ready", "a", "--no-ci", "--yes", ok=False).stderr)
+        self.setup_pr(statusCheckRollup=[{"name": "e2e", "status": "QUEUED"}])
+        self.assertIn("checks still running: e2e", self.oss("ready", "a", "--no-ci", "--yes", ok=False).stderr)
+        self.assertNotIn("pr ready https://github.com/o/r/pull/9", self.gh_calls())
+        self.setup_pr(statusCheckRollup=[])
+        self.assertIn("use --no-ci", self.oss("ready", "a", "--yes", ok=False).stderr)
+        self.assertIn("ready for review", self.oss("ready", "a", "--no-ci", "--yes").stdout)
+        self.assertEqual(self.gh_calls()[-1], "pr ready https://github.com/o/r/pull/9")
+
     def test_refuses_a_pr_that_is_not_a_draft_or_not_shipped(self):
         self.setup_pr(isDraft=False)
         self.assertIn("is not a draft", self.oss("ready", "a", "--yes", ok=False).stderr)
