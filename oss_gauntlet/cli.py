@@ -22,7 +22,9 @@
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
                           Refuses when the clone is not on the package branch or has uncommitted
-                          changes
+                          changes. Screenshots go in contributions/<id>/images/ and pr.md links
+                          them as images/<file>: they are uploaded to a branch of their own on the
+                          fork, never into the PR's diff
   oss ready <id> [--yes]  mark a draft PR ready for review once its checks finished green
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran)
   oss reproduce <id> [--check] <fix path>... -- <test command>
@@ -121,6 +123,7 @@ Environment:
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
   OSS_SUITE_RECHECK  seconds between issue rechecks while `suite` runs. Default: 300.
 """
+import base64
 import json
 import os
 import re
@@ -671,6 +674,51 @@ def fork_commits_missing(clone, branch):
     return [line for line in r.stdout.splitlines() if line.strip()] if r.returncode == 0 else []
 
 
+def body_images(d):
+    """The files of images/ that pr.md links, as written there. Exits when one of them doesn't exist: the PR
+    would open with a broken picture."""
+    path = os.path.join(d, "pr.md")
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        names = list(dict.fromkeys(re.findall(r"""(?:\]\(|src=["'])(images/[\w.-]+)""", f.read())))
+    missing = [n for n in names if not os.path.isfile(os.path.join(d, n))]
+    if missing:
+        sys.exit(f"pr.md links {', '.join(missing)}, not in {os.path.relpath(d, HOME)}: nothing was published")
+    return names
+
+
+def upload_images(e, d, fork, names):
+    """Put the pictures pr.md links on the fork and point pr.md at them. gh can't attach a file to a PR, and
+    some repos close a UI change without screenshots (2026-12-26: ONEARMY/community-platform). They go in a
+    commit without parents on a branch of their own, so the PR's diff never has them, and the links carry
+    the commit's sha."""
+    def post(what, payload):
+        r = subprocess.run(["gh", "api", f"repos/{fork}/git/{what}", "--input", "-", "--jq", ".sha // .object.sha"],
+                           input=json.dumps(payload), text=True, capture_output=True)
+        if r.returncode != 0:
+            sys.exit(f"could not upload the images of {e['id']} to {fork}: {r.stderr.strip()[:200]}")
+        return r.stdout.strip()
+
+    tree = []
+    for name in names:
+        with open(os.path.join(d, name), "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        blob = post("blobs", {"content": data, "encoding": "base64"})
+        tree.append({"path": os.path.basename(name), "mode": "100644", "type": "blob", "sha": blob})
+    commit = post("commits", {"message": f"Screenshots for the PR from {e['branch']}", "parents": [],
+                              "tree": post("trees", {"tree": tree})})
+    post("refs", {"ref": f"refs/heads/pr-images-{commit[:7]}", "sha": commit})
+    path = os.path.join(d, "pr.md")
+    with open(path) as f:
+        body = f.read()
+    base = f"https://raw.githubusercontent.com/{fork}/{commit}/"
+    body = re.sub(r"""(\]\(|src=["'])images/([\w.-]+)""", lambda m: m[1] + base + m[2], body)
+    with open(path, "w") as f:
+        f.write(body)
+    print(f"uploaded {len(names)} image(s) to {fork}")
+
+
 def cmd_ship(led, cid, yes):
     e = find(led, cid)
     d = os.path.join(HOME, e["dir"])
@@ -725,6 +773,7 @@ def cmd_ship(led, cid, yes):
         url = sh(["gh", "issue", "comment", str(e["issue"]), "-R", e["repo"], "--body-file", os.path.join(d, "comment.md")])
         e.update(status="commented", comment_url=url, shipped_at=now())
     else:
+        images = body_images(d)
         confirm(f"Fork, push '{e['branch']}' and open a PR on {e['repo']}?", yes)
         fork = ensure_fork(e, clone)
         names = sh(["gh", "api", f"repos/{fork}/branches", "--paginate", "--jq", ".[].name"], check=False).split()
@@ -734,6 +783,8 @@ def cmd_ship(led, cid, yes):
                      f"(directory file conflict): rename the branch in the clone and in meta.json and the ledger, "
                      f"for example to '{e['branch'].replace('/', '-')}'")
         sh(["git", "push", "-u", "fork", e["branch"]], cwd=clone, capture=False)
+        if images:
+            upload_images(e, d, fork, images)
         # Some repos (F3-Nation/f3-nation) ask outside PRs to open as drafts until the bots ran.
         draft = ["--draft"] if e.get("draft") else []
         url = sh(["gh", "pr", "create", "-R", e["repo"], "--head", f"{fork.split('/')[0]}:{e['branch']}",

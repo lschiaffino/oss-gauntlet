@@ -106,7 +106,8 @@ oss sync                skip ready packages whose issue was taken, refresh shipp
                         then clean up forks
 oss add <meta.json>     register a package that passed the gauntlet
 oss show <id>           print a package: commits, diff stat, gauntlet, PR body
-oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up)
+oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up);
+                        uploads the screenshots pr.md links as images/<file>
 oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query

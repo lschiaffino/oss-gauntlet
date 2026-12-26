@@ -101,6 +101,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `ship`: a follow-up puts pr.md back on the PR when the run edited it (2026-12-25: neomjs/neo#24932 bumped its `size-guard-growth:` line, which the repo's CI reads from the PR body, and the PR kept the old one)
 - [x] `oss suite`: warn when a typecheck fails on a stale `dist/` of a package the diff doesn't touch (2026-12-23)
 - [x] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
+- [x] `ship`: upload the screenshots a PR body links (`images/<file>` in the package) to a branch of their own on the fork (2026-12-26: ONEARMY/community-platform closes UI changes without screenshots, and gh can't attach files)
 
 ## Tests
 

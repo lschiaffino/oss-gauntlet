@@ -432,6 +432,48 @@ class ShipEndToEnd(FakeGitTest):
         self.assertTrue(e["shipped_at"] and e["last_push"])
         self.assertIn("done: https://github.com/o/r/pull/12", out)
 
+    def test_ship_uploads_the_screenshots_the_body_links(self):
+        d = self.add_pr_package()
+        os.makedirs(os.path.join(d, "images"))
+        for name in ("before.png", "after.png", "unused.png"):
+            with open(os.path.join(d, "images", name), "wb") as f:
+                f.write(b"\x89PNG")
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write('Closes #7\n![before](images/before.png)\n<img src="images/after.png" width="600">\n'
+                    'The images/ folder stays.\n')
+        self.rules([["repo fork o/r --clone=false", "", 0], ["api repos/o/r/forks", "me/r\n", 0],
+                    ["api repos/me/r/git/", "abc1234def\n", 0],
+                    ["pr create", "https://github.com/o/r/pull/12\n", 0]])
+        self.oss("ship", "a", "--yes")
+        calls = [c.split(" --input")[0].split("/")[-1] for c in self.gh_calls() if "/git/" in c]
+        self.assertEqual(calls, ["blobs", "blobs", "trees", "commits", "refs"])
+        with open(os.path.join(d, "pr.md")) as f:
+            body = f.read()
+        base = "https://raw.githubusercontent.com/me/r/abc1234def/"
+        self.assertIn(f"![before]({base}before.png)", body)
+        self.assertIn(f'src="{base}after.png"', body)
+        self.assertIn("The images/ folder stays.", body)
+        self.assertNotIn("images", " ".join(a for _, a in self.git_calls()))
+
+    def test_ship_publishes_nothing_when_a_linked_screenshot_is_missing(self):
+        d = self.add_pr_package()
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("![after](images/after.png)\n")
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("pr.md links images/after.png", r.stderr)
+        self.assertFalse([c for c in self.gh_calls() if c.startswith(("repo fork", "pr create"))])
+
+    def test_a_failed_upload_opens_no_pr(self):
+        d = self.add_pr_package()
+        os.makedirs(os.path.join(d, "images"))
+        with open(os.path.join(d, "images", "a.png"), "wb") as f:
+            f.write(b"x")
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("![a](images/a.png)\n")
+        r = self.oss("ship", "a", "--yes", ok=False)
+        self.assertIn("could not upload the images of a", r.stderr)
+        self.assertFalse([c for c in self.gh_calls() if c.startswith("pr create")])
+
     def test_ship_opens_a_draft_when_the_package_asks_for_one(self):
         d = os.path.dirname(self.package("a", draft=True))
         with open(os.path.join(d, "pr.md"), "w") as f:
