@@ -102,6 +102,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss suite`: warn when a typecheck fails on a stale `dist/` of a package the diff doesn't touch (2026-12-23)
 - [x] `sync`: a PR marked superseded whose maintainer left a comment after the other merge shows "maintainer asked" with the comment's first line, not just "superseded" (2026-12-24: EPSILON#40 sat two days flagged superseded while the maintainer was asking for a trimmed rebase)
 - [x] `ship`: upload the screenshots a PR body links (`images/<file>` in the package) to a branch of their own on the fork (2026-12-26: ONEARMY/community-platform closes UI changes without screenshots, and gh can't attach files)
+- [x] `search`: wait out GitHub's rate limit instead of dropping the call (2026-12-26: `search` and `search --fresh` side by side lost 11 searches to HTTP 403)
 
 ## Tests
 

@@ -121,6 +121,7 @@ Environment:
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
+  OSS_RATE_WAIT  seconds `search` waits when GitHub answers with a rate limit, up to 3 times. Default: 20.
   OSS_SUITE_RECHECK  seconds between issue rechecks while `suite` runs. Default: 300.
 """
 import base64
@@ -1319,13 +1320,19 @@ def topics():
 # died on "dial tcp ...: operation timed out" and its issues were silently missing from the list.
 TRANSIENT = re.compile(r"dial tcp|timed? ?out|timeout|connection (reset|refused)|\bEOF\b|TLS handshake|"
                        r"no such host|HTTP 5\d\d|\b50[234]\b|temporarily unavailable", re.I)
+# Two searches at once share the 30 calls a minute, and a burst also trips GitHub's secondary limit.
+RATE_LIMITED = re.compile(r"rate limit", re.I)
+RATE_TRIES = 4
 GH_FAILURES = []  # the commands gh_json gave up on, for the summary
 
 
 def gh_json(cmd):
     """Parsed JSON output of a gh command, or [] (with a warning) when it fails. A network or server error
-    is retried once after OSS_RETRY_WAIT seconds (default 5)."""
-    for attempt in (1, 2):
+    is retried once after OSS_RETRY_WAIT seconds (default 5). A rate limit is waited out, OSS_RATE_WAIT
+    seconds (default 20) at a time and up to 3 times: the search API's window is a minute (2026-12-26: two
+    searches side by side lost 11 of their calls to it)."""
+    network = limited = 0
+    while True:
         r = subprocess.run(cmd, text=True, capture_output=True)
         if r.returncode == 0:
             try:
@@ -1333,11 +1340,17 @@ def gh_json(cmd):
             except ValueError:
                 pass
         err = (r.stderr or r.stdout).strip()
-        if attempt == 1 and r.returncode != 0 and TRANSIENT.search(err):
+        if r.returncode != 0 and RATE_LIMITED.search(err) and limited < RATE_TRIES - 1:
+            limited += 1
+            wait = float(os.environ.get("OSS_RATE_WAIT", "20"))
+            print(f"rate limited, waiting {wait:g} s: {' '.join(cmd[:3])}", file=sys.stderr, flush=True)
+            time.sleep(wait)
+        elif r.returncode != 0 and TRANSIENT.search(err) and not RATE_LIMITED.search(err) and not network:
+            network = 1
             print(f"retrying {' '.join(cmd[:3])}: {err[:120]}", file=sys.stderr, flush=True)
             time.sleep(float(os.environ.get("OSS_RETRY_WAIT", "5")))
-            continue
-        break
+        else:
+            break
     print(f"warning: {' '.join(cmd[:3])} failed: {err[:200]}", file=sys.stderr)
     GH_FAILURES.append(cmd)
     return []
@@ -1563,7 +1576,7 @@ def cmd_search(led, args):
     if collapsed:
         print(f"  collapsed {collapsed} near-identical issues into the line of the first one of their repo")
     if GH_FAILURES:
-        print(f"  incomplete: {len(GH_FAILURES)} search{'es' if len(GH_FAILURES) != 1 else ''} failed twice "
+        print(f"  incomplete: {len(GH_FAILURES)} search{'es' if len(GH_FAILURES) != 1 else ''} failed after retrying "
               f"(see the warnings on stderr), run it again for the full list")
     if check:
         why_taken = {}

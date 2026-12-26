@@ -91,7 +91,7 @@ class OssTest(unittest.TestCase):
         inherited = {k: v for k, v in os.environ.items() if not k.startswith("OSS_")}
         self.env = dict(inherited, PATH=bindir + os.pathsep + os.environ["PATH"], OSS_HOME=self.home,
                         OSS_GH_USER="me", FAKE_GH_RULES=self.rules_path, FAKE_GH_LOG=self.log_path,
-                        OSS_RETRY_WAIT="0")
+                        OSS_RETRY_WAIT="0", OSS_RATE_WAIT="0")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -1579,7 +1579,34 @@ class Search(OssTest):
         r = self.oss("search", "games")
         self.assertEqual(len(self.gh_calls()), 4)  # each of the 2 searches tried twice
         self.assertIn("warning: gh search issues failed: HTTP 502", r.stderr)
-        self.assertIn("incomplete: 2 searches failed twice", r.stdout)
+        self.assertIn("incomplete: 2 searches failed after retrying", r.stdout)
+
+    def test_a_rate_limit_is_waited_out(self):
+        fake = os.path.join(self.home, "fakebin", "gh")
+        count = os.path.join(self.home, "limited")
+        with open(fake) as f:
+            script = f.read()
+        limit = f"""
+count = open({count!r}).read() if os.path.exists({count!r}) else ""
+if args.startswith("search issues") and len(count) < 2:
+    open({count!r}, "w").write(count + "x")
+    sys.stderr.write("HTTP 403: API rate limit exceeded for user ID 1. timestamp 2026-12-26 10:50:20")
+    sys.exit(1)
+"""
+        with open(fake, "w") as f:
+            f.write(script.replace("flaky = os.environ", limit + "flaky = os.environ", 1))
+        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+                    ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
+        r = self.oss("search", "games")
+        self.assertEqual(r.stderr.count("rate limited, waiting 0 s: gh search issues"), 2)
+        self.assertNotIn("warning:", r.stderr)
+        self.assertIn("a/b#1", r.stdout)
+
+    def test_a_rate_limit_that_never_lifts_ends_as_incomplete(self):
+        self.rules([["search issues", "HTTP 403: API rate limit exceeded", 1]])
+        r = self.oss("search", "games")
+        self.assertEqual(len(self.gh_calls()), 8)  # each of the 2 searches: the call and 3 waits
+        self.assertIn("incomplete", r.stdout)
 
     def test_a_bad_query_is_not_retried(self):
         self.rules([["search issues", "Invalid search query", 1]])
