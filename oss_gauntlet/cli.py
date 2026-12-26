@@ -12,8 +12,8 @@
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
                           open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
-                          (flagging new comments from people, requested changes and failing
-                          checks, with the reason), then clean up forks
+                          (flagging new comments from people, requested changes, failing checks
+                          and conflicts with the base branch, with the reason), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed issue, a pull request
@@ -1072,6 +1072,7 @@ def cmd_ack(led, cid, note=None):
     reasons = e.get("followup_reasons") or []
     e.update(acked_at=now(), acked_checks=list(e.get("failing_checks") or []),
              acked_changes="changes requested" in reasons,
+             acked_conflict=any("conflicts with " in r for r in reasons),
              acked_superseded=any(r.startswith("superseded by") for r in reasons),
              needs_followup=False, followup_reasons=[])
     if note:
@@ -1086,7 +1087,7 @@ def cmd_sync(led):
         if e.get("status") not in ("shipped", "followup-ready") or not e.get("pr_url"):
             continue
         r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName"],
+                            "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable"],
                            text=True, capture_output=True)
         if r.returncode != 0:
             print(f"could not read {e['pr_url']}")
@@ -1124,7 +1125,9 @@ def cmd_sync(led):
             if acked(e) and e.get("acked_superseded"):
                 other = None
             closing = closing_notice(pr["comments"], since)
-            e["needs_followup"] = bool(new or failing or changes or other or closing)
+            # GitHub answers UNKNOWN while it works the merge out: only a sure conflict counts.
+            conflict = pr.get("mergeable") == "CONFLICTING" and not (acked(e) and e.get("acked_conflict"))
+            e["needs_followup"] = bool(new or failing or changes or other or closing or conflict)
             e["failing_checks"] = failing
             e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
             e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
@@ -1134,6 +1137,9 @@ def cmd_sync(led):
                 why.append("comments from " + ", ".join(who))
             if changes:
                 why.append("changes requested")
+            if conflict:
+                approved = "approved, but " if pr.get("reviewDecision") == "APPROVED" else ""
+                why.append(f"{approved}conflicts with {base or 'the base branch'}")
             if closing:
                 why.append(f"a bot will close it ({closing})")
             if clashes:

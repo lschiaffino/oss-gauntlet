@@ -1138,8 +1138,9 @@ class ClaSigned(OssTest):
 
 
 class Sync(OssTest):
-    def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None, base=None):
-        return json.dumps({"baseRefName": base, "state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
+    def pr(self, state, comments=(), reviews=(), checks=(), decision="", merged=None, closed=None, base=None,
+           mergeable="MERGEABLE"):
+        return json.dumps({"baseRefName": base, "mergeable": mergeable, "state": state, "mergedAt": merged, "closedAt": closed, "reviewDecision": decision,
                            "comments": list(comments), "reviews": list(reviews), "statusCheckRollup": list(checks)})
 
     def test_sync_marks_merged_and_closed_with_their_dates(self):
@@ -1179,6 +1180,24 @@ class Sync(OssTest):
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)
         self.rules([["pr view A", self.pr("OPEN", comments=[bot("2026-01-01T00:00:00Z", notice)]), 0]])
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)  # older than our last push
+
+    def test_sync_flags_a_merge_conflict(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        view = lambda **kw: self.rules([["pr view A", self.pr("OPEN", base="main", **kw), 0]])
+        view(mergeable="UNKNOWN")  # GitHub is still working it out
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+        view(mergeable="CONFLICTING")
+        self.assertIn("A <- needs follow-up: conflicts with main", self.oss("sync").stdout)
+        view(mergeable="CONFLICTING", decision="APPROVED")
+        self.assertIn("A <- needs follow-up: approved, but conflicts with main", self.oss("sync").stdout)
+
+        self.oss("ack", "a", "the maintainer said they will resolve it")
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+        led = self.ledger()
+        led["entries"][0]["last_push"] = "2099-01-01T00:00:00+00:00"
+        self.write_ledger(led["entries"])
+        self.assertIn("conflicts with main", self.oss("sync").stdout)
 
     def test_sync_flags_failing_checks(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
