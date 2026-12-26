@@ -143,7 +143,8 @@ calls so a full sweep stays under GitHub's 30 searches a minute.
 `oss add` checks `meta.json` first: every package needs `id`, `type` and `repo`, a `pr` also
 `branch`, `base`, `clone` and `title`, and a `comment` needs `issue` and `issue_url`.
 
-Tests: `python3 -m unittest discover -s tests`.
+Tests: `python3 -m unittest discover -s tests`, or `python3 tests/parallel.py` to run the same tests one
+process per class (22 s instead of 79 s on an 8-core Mac).
 
 ## License
 

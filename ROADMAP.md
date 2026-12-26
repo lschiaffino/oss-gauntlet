@@ -106,6 +106,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `ship` of a PR end to end with a fake git (fork, push, `gh pr create` arguments)
 - [x] `ship` of a follow-up: push, comment, `followup.md` archived
 - [x] `show` with a real temporary git repo
+- [x] `tests/parallel.py`: the same tests, one process per class (2026-12-25: the serial suite took 79 s before every push)
 
 ## Docs
 
