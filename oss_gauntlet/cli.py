@@ -1491,6 +1491,11 @@ def fast_repos(repos, login):
     return out
 
 
+# Issues a bot keeps open or that RULES.md sends elsewhere: Renovate's dashboard, and scanner alerts
+# (security fixes don't go through a public PR). backstage#35435 and uPortal#1874 on 2026-12-26.
+NOT_A_TASK = re.compile(r"^\W*(dependency dashboard\W*$|snyk vulnerability\b)", re.I)
+
+
 def cmd_search(led, args):
     usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh [--days N] [--check]"
     fresh, check = "--fresh" in args, "--check" in args
@@ -1518,6 +1523,9 @@ def cmd_search(led, args):
         selected = {k: every[k] for k in (args or every)}
         found, scope = search_issues(selected, since), f"topics: {', '.join(selected)}, updated since {since}"
 
+    total = len(found)
+    found = {url: i for url, i in found.items() if not NOT_A_TASK.search(i["title"])}
+    automatic = total - len(found)
     blocked = blocked_entries()
     active = {e["repo"].lower() for e in led["entries"] if e.get("status") in ACTIVE and e.get("repo")}
     repos = sorted({i["repo"] for i in found.values()}, key=str.lower)
@@ -1597,6 +1605,8 @@ def cmd_search(led, args):
           f"{len(dropped)} repos dropped, {scope})")
     if collapsed:
         print(f"  collapsed {collapsed} near-identical issues into the line of the first one of their repo")
+    if automatic:
+        print(f"  left out {automatic} dependency dashboards and scanner alerts")
     if GH_FAILURES:
         print(f"  incomplete: {len(GH_FAILURES)} search{'es' if len(GH_FAILURES) != 1 else ''} failed after retrying "
               f"(see the warnings on stderr), run it again for the full list")

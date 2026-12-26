@@ -1577,6 +1577,15 @@ class Search(OssTest):
         self.assertIn("[owner got our PR today: o/one] ", next(l for l in out.splitlines() if "o/two#5 " in l))
         self.assertNotIn("[owner", next(l for l in out.splitlines() if "p/new#6 " in l))
 
+    def test_dependency_dashboards_and_scanner_alerts_are_left_out(self):
+        self.rules([["search issues", json.dumps([
+            found("a/b", 1, "Dependency Dashboard"), found("a/b", 2, "Snyk vulnerability [SNYK-JS-X-1]"),
+            found("a/b", 3, "Dependency dashboard page crashes on load")]), 0],
+                    ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
+        out = self.oss("search", "games").stdout
+        self.assertEqual([l.split()[1] for l in out.splitlines() if "a/b#" in l], ["a/b#3"])
+        self.assertIn("left out 2 dependency dashboards and scanner alerts", out)
+
     def test_a_network_failure_is_retried_once(self):
         self.env.update(FAKE_GH_FAIL_ONCE="search issues|" + os.path.join(self.home, "failed"))
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],

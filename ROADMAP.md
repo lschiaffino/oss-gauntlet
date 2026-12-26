@@ -105,6 +105,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search`: wait out GitHub's rate limit instead of dropping the call (2026-12-26: `search` and `search --fresh` side by side lost 11 searches to HTTP 403)
 - [x] `sync`: flag a bot comment that says the PR will be closed for inactivity (2026-12-26: F3-Nation/f3-nation#2220 was a day from closing and sync skipped the notice as a bot report)
 - [x] `ready --no-ci`: mark a draft ready when the repo starts an outside PR's CI only after that (2026-12-26: F3-Nation/f3-nation#2220 sat a week as a draft waiting for checks, and its bot was a day from closing it)
+- [x] `search`: leave out Renovate's "Dependency Dashboard" and Snyk alerts (2026-12-26: 4 of the 20 topic results were one of them)
 - [x] `issue`: a maintainer's last word that it's fixed ("Fixed in the `master` branch") takes the issue (2026-12-26: freescout#5937 waits open for the release and `issue` said free)
 
 ## Tests
