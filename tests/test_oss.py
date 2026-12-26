@@ -1408,6 +1408,32 @@ class Sync(OssTest):
         self.write_ledger(led["entries"])
         self.assertIn("needs follow-up: changes requested; failing E2E result", self.oss("sync").stdout)
 
+    def test_a_second_ack_keeps_what_the_first_one_covers(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        red = lambda *names: [{"name": n, "conclusion": "FAILURE"} for n in names]
+        view = lambda *names: self.rules([
+            ["pr view A", self.pr("OPEN", decision="CHANGES_REQUESTED", mergeable="CONFLICTING",
+                                  checks=red(*names), base="main"), 0],
+            ["api repos/o/r/commits/main", "", 0]])
+        view("E2E result")
+        self.oss("sync")
+        self.oss("ack", "a")
+        view("E2E result", "lint")
+        self.assertIn("A <- needs follow-up: failing lint", self.oss("sync").stdout)
+        self.oss("ack", "a", "lint is red everywhere")
+        self.assertEqual(self.ledger()["entries"][0]["acked_checks"], ["E2E result", "lint"])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+
+        # Our next push ends the ack: an ack after it starts clean.
+        led = self.ledger()
+        led["entries"][0].update(last_push="2026-12-31T00:00:00+00:00", acked_at="2026-12-30T00:00:00+00:00",
+                                 failing_checks=["test"], followup_reasons=["failing test"])
+        self.write_ledger(led["entries"])
+        self.oss("ack", "a")
+        e = self.ledger()["entries"][0]
+        self.assertEqual((e["acked_checks"], e["acked_changes"], e["acked_conflict"]), (["test"], False, False))
+
     def test_ack_only_takes_shipped_prs(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "ready"}])
         r = self.oss("ack", "a", ok=False)

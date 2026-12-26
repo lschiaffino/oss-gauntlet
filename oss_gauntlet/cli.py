@@ -1070,10 +1070,15 @@ def cmd_ack(led, cid, note=None):
     if e.get("status") != "shipped" or not e.get("pr_url"):
         sys.exit(f"{cid} is {e.get('status')}: only a shipped PR can be acked")
     reasons = e.get("followup_reasons") or []
-    e.update(acked_at=now(), acked_checks=list(e.get("failing_checks") or []),
-             acked_changes="changes requested" in reasons,
-             acked_conflict=any("conflicts with " in r for r in reasons),
-             acked_superseded=any(r.startswith("superseded by") for r in reasons),
+    # sync hides what an earlier ack covers, so a second one has to carry it over or it comes back.
+    before = e if acked(e) else {}
+    checks = list(before.get("acked_checks") or [])
+    checks += [n for n in e.get("failing_checks") or [] if n not in checks]
+    e.update(acked_at=now(), acked_checks=checks,
+             acked_changes=bool("changes requested" in reasons or before.get("acked_changes")),
+             acked_conflict=bool(any("conflicts with " in r for r in reasons) or before.get("acked_conflict")),
+             acked_superseded=bool(any(r.startswith("superseded by") for r in reasons)
+                                   or before.get("acked_superseded")),
              needs_followup=False, followup_reasons=[])
     if note:
         e["ack_note"] = note

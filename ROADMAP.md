@@ -108,6 +108,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search`: leave out Renovate's "Dependency Dashboard" and Snyk alerts (2026-12-26: 4 of the 20 topic results were one of them)
 - [x] `issue`: a maintainer's last word that it's fixed ("Fixed in the `master` branch") takes the issue (2026-12-26: freescout#5937 waits open for the release and `issue` said free)
 - [x] `sync`: flag a PR that conflicts with its base branch, and say so when it is already approved (2026-12-26: F3-Nation/f3-nation#2220 was approved and stuck on a conflict, and sync only showed the reviewer's comments)
+- [x] `ack`: a second ack keeps the checks and requests the first one covers (2026-12-26: acking taiga-ui#15639 again with a better note dropped its known red E2E check, so the next `sync` would flag it)
 
 ## Tests
 
