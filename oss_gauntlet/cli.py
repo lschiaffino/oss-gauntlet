@@ -910,7 +910,8 @@ def recheck_ready(led):
 BOTS = {"github-actions", "codecov", "coderabbitai", "bundlemon", "dependabot", "renovate", "vercel",
         "netlify", "changeset-bot", "sonarqubecloud", "sonarcloud", "socket-security", "pkg-pr-new",
         "codspeed-hq", "deepsource-io", "gemini-code-assist", "sourcery-ai", "copilot-pull-request-reviewer",
-        "allcontributors", "cloudflare-workers-and-pages", "github-advanced-security", "codacy-production"}
+        "allcontributors", "cloudflare-workers-and-pages", "github-advanced-security", "codacy-production",
+        "qodo-code-review"}
 
 
 def is_bot(login):

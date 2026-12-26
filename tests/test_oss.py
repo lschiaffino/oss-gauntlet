@@ -1313,11 +1313,13 @@ class Sync(OssTest):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])
         bots = [{"author": {"login": login}, "createdAt": "2026-01-03T00:00:00Z"}
-                for login in ("codecov", "coderabbitai", "github-actions", "renovate[bot]", "changeset-bot")]
+                for login in ("codecov", "coderabbitai", "github-actions", "renovate[bot]", "changeset-bot",
+                              "qodo-code-review")]
         self.rules([["pr view A", self.pr("OPEN", comments=bots), 0]])
         out = self.oss("sync").stdout
         self.assertNotIn("needs follow-up", out)
         self.assertFalse(self.ledger()["entries"][0]["needs_followup"])
+        self.assertFalse(self.ledger()["entries"][0]["human_replied"])
 
         self.env["OSS_BOTS"] = "my-ci"
         people = bots + [{"author": {"login": "my-ci"}, "createdAt": "2026-01-03T00:00:00Z"},
