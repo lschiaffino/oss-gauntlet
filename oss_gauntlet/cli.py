@@ -1710,6 +1710,10 @@ def issue_report(issue, open_mentions, login, now_=None):
             blockers.append(f"open PR {url}")
         elif pr.get("state") == "MERGED" and (how == "closes it" or fixes_issue(pr.get("body"), number)):
             blockers.append(f"fixed by merged PR {url}")
+    done = fixed_by_maintainer(issue)
+    if done:
+        lines.append(f"done    {done[0]}: \"{done[1]}\"")
+        blockers.append(f"{done[0].split(' ', 1)[1]} said it is fixed on {done[0].split(' ', 1)[0]}")
     since = now_ - timedelta(days=CLAIM_DAYS)
     opening = dict(author=issue.get("author"), createdAt=issue["createdAt"], body=issue.get("body"))
     for c in [opening, *issue["comments"]["nodes"]]:
@@ -1738,6 +1742,27 @@ def issue_report(issue, open_mentions, login, now_=None):
             lines.append(f"offer   {c['createdAt'][:10]} {who}: \"{OFFER.search(body).group(0).strip()}\"")
             blockers.append(f"{who} offered a PR on {c['createdAt'][:10]}")
     return not blockers, lines, blockers
+
+
+# "Fixed in the `master` branch and will be published in the next release." The sentence has to open with it,
+# so "this should be fixed in core" or "not fixed in 2.1" stay out.
+FIXED = re.compile(r"(?:^|[.!\n])\s*(?:(?:this|it|that)(?: is|'s| has been| was)? )?(?:now |already )?(?:fixed|implemented|resolved|added)"
+                   r" (?:in|on|by|with) [^.\n]*", re.I)
+
+
+def fixed_by_maintainer(issue):
+    """("<date> <login>", words) of the maintainers' last word when it says the issue is already fixed, or
+    None. Some repos leave the issue open until the release (2026-12-26: freescout#5937 was listed as free
+    eleven days after "Fixed in the `master` branch"). A later maintainer comment may reopen it, so only
+    their last one counts."""
+    said = [c for c in issue["comments"]["nodes"] if c.get("authorAssociation") in MAINTAINER_ROLES
+            and not is_bot((c.get("author") or {}).get("login") or "")]
+    if not said:
+        return None
+    last = max(said, key=lambda c: c["createdAt"])
+    m = FIXED.search((last.get("body") or "").translate(APOSTROPHES))
+    who = (last.get("author") or {}).get("login") or "?"
+    return (f"{last['createdAt'][:10]} {who}", m.group(0).strip(" .!\n")[:120]) if m else None
 
 
 def fetch_issue(owner, name, number):

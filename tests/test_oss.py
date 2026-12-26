@@ -2279,8 +2279,8 @@ def issue_detail(state="OPEN", assignees=(), closing=(), crossrefs=(), comments=
         "timelineItems": {"nodes": [{"willCloseTarget": x[3] if len(x) > 3 else False,
                                      "source": dict(pr(*x[:3]), **({"body": x[4]} if len(x) > 4 else {}))}
                                     for x in crossrefs] + [{"willCloseTarget": False, "source": {}}]},
-        "comments": {"nodes": [{"author": {"login": w}, "authorAssociation": "NONE", "createdAt": ago(d), "body": b}
-                               for w, d, b in comments]},
+        "comments": {"nodes": [{"author": {"login": w}, "authorAssociation": "MEMBER" if w == "maint" else "NONE",
+                                "createdAt": ago(d), "body": b} for w, d, b in comments]},
     }}}})
 
 
@@ -2399,6 +2399,21 @@ class Issue(OssTest):
         out = self.run_issue(issue_detail(body="Broken since #3.", comments=[("zed", 1, "Blocked by #5 I think")]))
         self.assertNotIn("waits on", out)
         self.assertTrue(out.strip().endswith("free"), out)
+
+    def test_an_issue_the_maintainer_says_is_fixed_is_taken(self):
+        # freescout#5937 (2026-12-26): left open until the release.
+        fixed = ("maint", 11, "Fixed in the `master` branch and will be published in the next release.")
+        out = self.run_issue(issue_detail(comments=[fixed]))
+        self.assertIn('maint: "Fixed in the `master` branch and will be published in the next release"', out)
+        self.assertIn("maint said it is fixed on", out)
+        for body in ("Thanks. This is fixed in 2.1", "It's already implemented in main."):
+            self.assertIn("said it is fixed", self.run_issue(issue_detail(comments=[("maint", 40, body)])), body)
+        for comments in ([fixed, ("maint", 2, "Reopening, it still happens in 2.1.")],
+                         [("zed", 1, "Fixed in my fork")],
+                         [("maint", 1, "This should be fixed in core.")],
+                         [("maint", 1, "Not fixed in 2.1 yet, a PR is welcome")]):
+            out = self.run_issue(issue_detail(comments=comments))
+            self.assertNotIn("said it is fixed", out, comments)
 
     def test_claims_in_the_present_tense_count(self):
         # repowise#8219 (2026-12-24): "I'm taking this one." with a plan read as free.
