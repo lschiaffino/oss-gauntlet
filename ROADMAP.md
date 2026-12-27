@@ -116,6 +116,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `suite`: a follow-up runs to the end, without rechecking the issue (2026-12-26: OpenGigantic/hachi#981's suite was stopped at 98% because three newer PRs mention its issue)
 - [x] `sync`: ask again while GitHub works out whether a PR conflicts (2026-12-26: OpenGigantic/hachi#981 conflicted with main, and the first sync of the run showed only its failing checks)
 - [x] `suite`, `baseline`, `reproduce`: tests get Ctrl+C even when a script starts them with `&` (2026-12-26: OpenGigantic/hachi's suite hung at 98% twice, on a test that sends itself a SIGINT)
+- [x] `search --check`: read the issues and the repos' newest PRs four at a time (2026-12-27: a topic search took over five minutes, 73 issues one after another)
 
 ## Tests
 

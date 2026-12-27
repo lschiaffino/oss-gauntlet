@@ -101,6 +101,21 @@ class OssTest(unittest.TestCase):
         with open(self.rules_path, "w") as f:
             json.dump(rules, f)
 
+    def gh_waits(self, prefix, other):
+        """Make fake gh hold calls that start with prefix until one that starts with other was made too."""
+        gh = os.path.join(self.home, "fakebin", "gh")
+        with open(gh) as f:
+            code = f.read()
+        with open(gh, "w") as f:
+            f.write(code.replace("flaky = ", textwrap.dedent(f"""\
+                import time
+                deadline = time.time() + 10
+                while args.startswith({prefix!r}) and {other!r} not in open(os.environ["FAKE_GH_LOG"]).read():
+                    if time.time() > deadline:
+                        sys.exit(1)
+                    time.sleep(0.02)
+                flaky = """), 1))
+
     def gh_calls(self):
         if not os.path.exists(self.log_path):
             return []
@@ -1177,18 +1192,7 @@ class Sync(OssTest):
     def test_sync_reads_prs_side_by_side_and_reports_them_in_ledger_order(self):
         self.write_ledger([{"id": u, "type": "pr", "repo": "o/" + u, "status": "shipped", "pr_url": u} for u in "ABCD"])
         # A answers only once D was asked too, so reading them one by one would leave A unread.
-        gh = os.path.join(self.home, "fakebin", "gh")
-        with open(gh) as f:
-            code = f.read()
-        with open(gh, "w") as f:
-            f.write(code.replace("flaky = ", textwrap.dedent("""\
-                import time
-                deadline = time.time() + 10
-                while args.startswith("pr view A") and "pr view D" not in open(os.environ["FAKE_GH_LOG"]).read():
-                    if time.time() > deadline:
-                        sys.exit(1)
-                    time.sleep(0.02)
-                flaky = """), 1))
+        self.gh_waits("pr view A", "pr view D")
         self.rules([["pr view", self.pr("OPEN"), 0]])
         lines = [l for l in self.oss("sync").stdout.splitlines() if l.startswith(("shipped", "could not"))]
         self.assertEqual(lines, ["shipped    " + u for u in "ABCD"])
@@ -1901,6 +1905,23 @@ if args.startswith("search issues") and len(count) < 2:
         self.assertNotIn("[fast", line("c/d#2"))
         self.assertIn("fast-moving (outside PRs from 3+ people in 6h, finish quickly or pick another): a/b (3)",
                       r.stdout)
+
+    def test_check_reads_issues_and_repos_side_by_side_and_keeps_the_order(self):
+        numbers = range(1, 5)
+        self.rules([
+            ["search issues", json.dumps([found(f"a/r{n}", n) for n in numbers]), 0],
+            ["api graphql -F owner=a -F name=r3", issue_detail(assignees=["someone"]), 0],
+            ["api graphql -F owner", issue_detail(), 0],
+            ["api repos/", "[]", 0],
+            ["api graphql", repo_answer(*[repo(f"a/r{n}", stars=900 - n) for n in numbers]), 0],
+        ])
+        # r1 answers only once r4 was asked too. One by one, the wait runs out and the read fails.
+        self.gh_waits("api graphql -F owner=a -F name=r1", "api graphql -F owner=a -F name=r4")
+        t0 = time.monotonic()
+        r = self.oss("search", "games", "--check")
+        self.assertLess(time.monotonic() - t0, 9)
+        self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/r1#1", "a/r2#2", "a/r4#4"])
+        self.assertIn("hidden 1 taken issues: 1 assigned", r.stdout)
 
     def test_without_check_issues_are_not_read(self):
         self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],

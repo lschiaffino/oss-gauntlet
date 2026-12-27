@@ -1168,9 +1168,6 @@ def settled_mergeable(url, answer):
     return answer
 
 
-SYNC_WORKERS = 4  # few on purpose: GitHub throttles bursts of parallel calls
-
-
 def sync_pr(e):
     """Refresh a shipped PR's ledger entry from GitHub and return its line for the report."""
     r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
@@ -1257,7 +1254,7 @@ def cmd_sync(led):
     shipped = [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("pr_url")]
     if shipped:
         me()  # asked once here, not once per worker
-    with ThreadPoolExecutor(SYNC_WORKERS) as pool:
+    with ThreadPoolExecutor(GH_WORKERS) as pool:
         for line in pool.map(sync_pr, shipped):
             print(line)
     save(led)
@@ -1449,6 +1446,7 @@ TRANSIENT = re.compile(r"dial tcp|timed? ?out|timeout|connection (reset|refused)
 # Two searches at once share the 30 calls a minute, and a burst also trips GitHub's secondary limit.
 RATE_LIMITED = re.compile(r"rate limit", re.I)
 RATE_TRIES = 4
+GH_WORKERS = 4  # few on purpose: GitHub throttles bursts of parallel calls
 GH_FAILURES = []  # the commands gh_json gave up on, for the summary
 
 
@@ -1571,13 +1569,18 @@ INSIDERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 def fast_repos(repos, login):
     """Repos where outside PRs from FAST_MIN+ different people opened in the last FAST_HOURS hours, as
     {repo: count}. A fresh issue there tends to get a PR before a run can finish one (2026-12-21: Aletheore got
-    8 outside PRs in ten minutes and a green package was thrown away). One REST call per repo; a failed call
-    just leaves the repo unflagged."""
+    8 outside PRs in ten minutes and a green package was thrown away). One REST call per repo, GH_WORKERS at a
+    time; a failed call just leaves the repo unflagged."""
     since = (datetime.now(timezone.utc) - timedelta(hours=FAST_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = {}
-    for repo in repos:
-        raw = sh(["gh", "api", f"repos/{repo}/pulls?state=open&sort=created&direction=desc&per_page=50"],
-                 check=False)
+
+    def newest_prs(repo):
+        return sh(["gh", "api", f"repos/{repo}/pulls?state=open&sort=created&direction=desc&per_page=50"],
+                  check=False)
+
+    with ThreadPoolExecutor(GH_WORKERS) as pool:
+        answers = list(pool.map(newest_prs, repos))
+    for repo, raw in zip(repos, answers):
         try:
             pulls = json.loads(raw or "[]")
         except ValueError:
@@ -1675,21 +1678,29 @@ def cmd_search(led, args):
     taken = {}
     if check:
         login = me(check=False)
-        for n, i in enumerate(rows, 1):
-            if n == 1 or n % 10 == 0 or n == len(rows):
-                progress(f"check {n}/{len(rows)}: {i['repo']}#{i['number']}")
+
+        def read(i):
+            """(lines, blockers) of one result, or None when GitHub can't say."""
             owner, name = i["repo"].split("/", 1)
             issue, _ = fetch_issue(owner, name, i["number"])
             if issue is None:
-                continue  # can't tell: keep it, `oss issue` will say more
+                return None
             free, lines, blockers = issue_report(issue, [], login)  # open-PR body search skipped: search API budget
-            if free:
-                blockers = dependency_report(owner, name, issue)[1]
-                free = not blockers
-            if not free:
-                taken[i["url"]] = blockers[0]
-            elif any(l.startswith("note    claim first") for l in lines):
-                i["title"] = "[claim first] " + i["title"]
+            return lines, dependency_report(owner, name, issue)[1] if free else blockers
+
+        # Reading an issue takes half a second, so one by one the 94 results of a --fresh run took 50 s (2026-12-27).
+        with ThreadPoolExecutor(GH_WORKERS) as pool:
+            answers = pool.map(read, rows)
+            for n, (i, answer) in enumerate(zip(rows, answers), 1):
+                if n == 1 or n % 10 == 0 or n == len(rows):
+                    progress(f"check {n}/{len(rows)}: {i['repo']}#{i['number']}")
+                if answer is None:
+                    continue  # can't tell: keep it, `oss issue` will say more
+                lines, blockers = answer
+                if blockers:
+                    taken[i["url"]] = blockers[0]
+                elif any(l.startswith("note    claim first") for l in lines):
+                    i["title"] = "[claim first] " + i["title"]
         rows = [i for i in rows if i["url"] not in taken]
         fast = fast_repos(sorted({i["repo"] for i in rows}), login)
         for i in rows:
