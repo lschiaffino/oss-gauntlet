@@ -1,6 +1,7 @@
 """Tests for bin/oss. gh is replaced by a fake on PATH that answers from a rule table."""
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -995,6 +996,14 @@ class Suite(OssTest):
         g = self.read(self.gauntlet)
         self.assertIn("Result: exit 0, pass", g)
         self.assertNotIn("rechecked", g)
+
+    def test_a_suite_started_in_the_background_still_gets_ctrl_c(self):
+        # 2026-12-26: OpenGigantic/hachi's suite hung twice, a script's `&` makes its children ignore SIGINT
+        self.answer(issue_detail())
+        check = "import signal, sys; sys.exit(signal.getsignal(signal.SIGINT) == signal.SIG_IGN)"
+        cmd = shlex.join([sys.executable, OSS, "suite", "a", "--", sys.executable, "-c", check])
+        subprocess.run(["sh", "-c", f"{cmd} & wait"], env=self.env, capture_output=True, check=True)
+        self.assertIn("Result: exit 0, pass", self.read(self.gauntlet))
 
     def test_an_unreadable_issue_does_not_stop_the_suite(self):
         self.rules([["api graphql", "HTTP 502", 1], ["pr list -R o/r", "[]", 0]])

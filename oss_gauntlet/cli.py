@@ -2666,6 +2666,7 @@ def cmd_reproduce(args):
     (must fail), restore them in a finally (also on Ctrl-C or SIGTERM), run it again (must pass), and append
     both results to gauntlet.md. On 2026-12-21 an interrupted `git stash; test; git stash pop` left the fix
     stashed, and a `git stash` of everything had stashed the new test too, so the failing run proved nothing."""
+    tests_get_ctrl_c()
     usage = "usage: oss reproduce <id> [--check] <fix path>... -- <test command>"
     if "--" not in args:
         sys.exit(usage)
@@ -2799,6 +2800,7 @@ def cmd_baseline(args):
     a temporary `git worktree`, run each test there, and remove the worktree in a finally. On 2026-12-21 13
     Aletheore tests failed under `pytest -n auto` on master and on the branch, and checking that by hand meant
     a stash in the clone while the suite was still running in it."""
+    tests_get_ctrl_c()
     usage = "usage: oss baseline <id> [--runs N] <test>... -- <command>"
     runs = 1
     if "--" in args and "--runs" in args[:args.index("--")]:
@@ -2910,6 +2912,13 @@ def cmd_baseline(args):
         sys.exit(1)
 
 
+def tests_get_ctrl_c():
+    """Undo the ignored SIGINT a script's `&` leaves, which every child inherits: a test that waits for a Ctrl+C
+    hangs. On 2026-12-26 OpenGigantic/hachi's suite, run next to another check, stuck at 98% twice."""
+    if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 def _clock(seconds):
     """Elapsed time for a suite run: 45 s, 13 min, 1.5 h."""
     if seconds < 90:
@@ -3008,6 +3017,7 @@ def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
     Aletheore/Aletheore#1982 was free before a 13-minute serial suite and had PR #2002 when it ended."""
+    tests_get_ctrl_c()
     usage = "usage: oss suite <id> -- <command>"
     if "--" not in args:
         sys.exit(usage)
