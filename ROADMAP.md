@@ -117,6 +117,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: ask again while GitHub works out whether a PR conflicts (2026-12-26: OpenGigantic/hachi#981 conflicted with main, and the first sync of the run showed only its failing checks)
 - [x] `suite`, `baseline`, `reproduce`: tests get Ctrl+C even when a script starts them with `&` (2026-12-26: OpenGigantic/hachi's suite hung at 98% twice, on a test that sends itself a SIGINT)
 - [x] `search --check`: read the issues and the repos' newest PRs four at a time (2026-12-27: a topic search took over five minutes, 73 issues one after another)
+- [x] `search`: count the time a search took as part of the pause before the next one (2026-12-27: 66 searches of 1.4 s each waited 2.1 s more every time)
 
 ## Tests
 

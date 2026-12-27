@@ -127,7 +127,7 @@ Environment:
   OSS_TOOLCHAIN_DIRS  colon-separated dirs `doctor` looks in for a toolchain that is not on PATH.
                  Default: ~/.cargo/bin:~/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
-  OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
+  OSS_SEARCH_PAUSE  seconds between the starts of two calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
   OSS_RATE_WAIT  seconds `search` waits when GitHub answers with a rate limit, up to 3 times. Default: 20.
   OSS_MERGE_WAIT seconds before `sync` asks again, twice at most, whether a PR conflicts while GitHub
@@ -1485,6 +1485,17 @@ def progress(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
+def search_turn():
+    """Wait until SEARCH_PAUSE seconds after the previous search started. The limit counts calls per minute, so
+    the time a call takes (over a second) is part of the pause, not on top of it."""
+    if search_turn.last is not None:
+        time.sleep(max(0, search_turn.last + SEARCH_PAUSE - time.monotonic()))
+    search_turn.last = time.monotonic()
+
+
+search_turn.last = None
+
+
 def search_issues(selected, since):
     """{url: issue} for the label searches of the selected topics, deduplicated by URL."""
     found, searched = {}, 0
@@ -1492,8 +1503,7 @@ def search_issues(selected, since):
     for name, t in selected.items():
         for term in t["search_terms"]:
             for label in SEARCH_LABELS:
-                if searched:
-                    time.sleep(SEARCH_PAUSE)
+                search_turn()
                 searched += 1
                 progress(f"search {searched}/{total}: {name} '{term}' [{label}], {len(found)} issues so far")
                 res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
@@ -1523,8 +1533,7 @@ def fresh_issues(since):
     total = len(FRESH_LANGUAGES) * len(FRESH_LABELS)
     for lang in FRESH_LANGUAGES:
         for label in FRESH_LABELS:
-            if searched:
-                time.sleep(SEARCH_PAUSE)
+            search_turn()
             searched += 1
             progress(f"search {searched}/{total}: {lang} [{label}], {len(found)} issues so far")
             res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,

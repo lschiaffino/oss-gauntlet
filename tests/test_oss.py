@@ -10,8 +10,11 @@ import textwrap
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from oss_gauntlet import cli  # noqa: E402
 OSS = os.path.join(ROOT, "bin", "oss")
 
 FAKE_GH = textwrap.dedent("""\
@@ -1818,6 +1821,15 @@ if args.startswith("search issues") and len(count) < 2:
         t0 = time.monotonic()
         self.oss("search", "games")  # 2 search calls -> one pause
         self.assertGreaterEqual(time.monotonic() - t0, 0.4)
+
+    def test_the_pause_counts_the_time_the_search_itself_took(self):
+        cli.search_turn.last = None
+        with mock.patch.object(cli, "SEARCH_PAUSE", 2.1), mock.patch.object(cli.time, "sleep") as sleep, \
+                mock.patch.object(cli.time, "monotonic", side_effect=[100, 101.4, 102.1, 110, 110]):
+            cli.search_turn()  # starts at 100
+            cli.search_turn()  # the first call took 1.4 s: 0.7 s left
+            cli.search_turn()  # it took longer than the pause: no wait
+        self.assertEqual([round(c.args[0], 3) for c in sleep.call_args_list], [0.7, 0])
 
     def test_unknown_topic_lists_the_known_ones(self):
         r = self.oss("search", "nope", ok=False)
