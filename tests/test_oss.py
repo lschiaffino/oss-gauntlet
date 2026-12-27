@@ -91,7 +91,7 @@ class OssTest(unittest.TestCase):
         inherited = {k: v for k, v in os.environ.items() if not k.startswith("OSS_")}
         self.env = dict(inherited, PATH=bindir + os.pathsep + os.environ["PATH"], OSS_HOME=self.home,
                         OSS_GH_USER="me", FAKE_GH_RULES=self.rules_path, FAKE_GH_LOG=self.log_path,
-                        OSS_RETRY_WAIT="0", OSS_RATE_WAIT="0")
+                        OSS_RETRY_WAIT="0", OSS_RATE_WAIT="0", OSS_MERGE_WAIT="0")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -1229,6 +1229,22 @@ class Sync(OssTest):
         led["entries"][0]["last_push"] = "2099-01-01T00:00:00+00:00"
         self.write_ledger(led["entries"])
         self.assertIn("conflicts with main", self.oss("sync").stdout)
+
+    def test_sync_asks_again_while_github_works_the_merge_out(self):
+        # 2026-12-26: OpenGigantic/hachi#981 conflicted, and the first sync got UNKNOWN and said nothing
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        again = "pr view A --json mergeable "
+        first = ["pr view A", self.pr("OPEN", base="main", mergeable="UNKNOWN"), 0]
+        asked = lambda: sum(c.startswith(again) for c in self.gh_calls())
+        self.rules([[again, "CONFLICTING\n", 0], first])
+        self.assertIn("A <- needs follow-up: conflicts with main", self.oss("sync").stdout)
+        self.assertEqual(asked(), 1)
+        self.rules([[again, "UNKNOWN\n", 0], first])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
+        self.assertEqual(asked(), 3)  # it gives up after two
+        self.rules([[again, "HTTP 502", 1], first])
+        self.assertNotIn("needs follow-up", self.oss("sync").stdout)
 
     def test_sync_names_the_conflicting_files(self):
         clone = os.path.join(self.home, "work", "r")

@@ -130,6 +130,8 @@ Environment:
   OSS_SEARCH_PAUSE  seconds between calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
   OSS_RATE_WAIT  seconds `search` waits when GitHub answers with a rate limit, up to 3 times. Default: 20.
+  OSS_MERGE_WAIT seconds before `sync` asks again, twice at most, whether a PR conflicts while GitHub
+                 is still working it out. Default: 3.
   OSS_SUITE_RECHECK  seconds between issue rechecks while `suite` runs. Default: 300.
 """
 import base64
@@ -1153,6 +1155,19 @@ def conflict_detail(e, base):
     return out
 
 
+def settled_mergeable(url, answer):
+    """Whether a PR merges cleanly. GitHub works it out only when someone asks and answers UNKNOWN meanwhile, so
+    ask again, twice at most. On 2026-12-26 OpenGigantic/hachi#981 conflicted and only a second sync said so."""
+    for _ in range(2):
+        if answer != "UNKNOWN":
+            break
+        time.sleep(float(os.environ.get("OSS_MERGE_WAIT", "3")))
+        r = subprocess.run(["gh", "pr", "view", url, "--json", "mergeable", "--jq", ".mergeable"],
+                           text=True, capture_output=True)
+        answer = r.stdout.strip() if r.returncode == 0 else answer
+    return answer
+
+
 SYNC_WORKERS = 4  # few on purpose: GitHub throttles bursts of parallel calls
 
 
@@ -1196,8 +1211,8 @@ def sync_pr(e):
         if acked(e) and e.get("acked_superseded"):
             other = None
         closing = closing_notice(pr["comments"], since)
-        # GitHub answers UNKNOWN while it works the merge out: only a sure conflict counts.
-        conflict = pr.get("mergeable") == "CONFLICTING" and not (acked(e) and e.get("acked_conflict"))
+        # only a sure conflict counts
+        conflict = settled_mergeable(e["pr_url"], pr.get("mergeable")) == "CONFLICTING" and not (acked(e) and e.get("acked_conflict"))
         e["needs_followup"] = bool(new or failing or changes or other or closing or conflict)
         e["failing_checks"] = failing
         e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
