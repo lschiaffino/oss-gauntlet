@@ -118,6 +118,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `suite`, `baseline`, `reproduce`: tests get Ctrl+C even when a script starts them with `&` (2026-12-26: OpenGigantic/hachi's suite hung at 98% twice, on a test that sends itself a SIGINT)
 - [x] `search --check`: read the issues and the repos' newest PRs four at a time (2026-12-27: a topic search took over five minutes, 73 issues one after another)
 - [x] `search`: count the time a search took as part of the pause before the next one (2026-12-27: 66 searches of 1.4 s each waited 2.1 s more every time)
+- [x] `policy`: a README line that describes an AI product is a product-mention, not a ban (2026-12-27: manifold-security/chicane's README came out with a ready-made blocklist command)
 
 ## Tests
 

@@ -2148,13 +2148,25 @@ NO_CLA_RX = re.compile(r"\bno\s+(CLA|contributor license agreement)\b|"
                        r"\b(CLA|contributor license agreement)\s+(is|are)\s+(not|n't)\b", re.I)
 
 
+# A README also describes the product, and an AI product's reads like a policy: "It tells an autonomous agent its
+# approach failed ... never" (manifold-security/chicane, 2026-12-27) came out as a ban with a blocklist command. A
+# real policy there says so in the line or its heading ("AI Usage Policy" in p2r3/convert).
+README_RX = re.compile(r"(^|[/:])README\.md$", re.I)
+CONTRIB_RX = re.compile(r"\bcontribut|\bpull[- ]requests?\b|\bPRs?\b|\bpolic(y|ies)\b|\bissues?\b|\bcommits?\b|\bmaintainers?\b", re.I)
+AI_RULES = {"no-autonomous-ai", "ai-restriction", "no-ai-attribution", "llm-canary", "human-voice"}
+
+
 def policy_findings(texts):
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
-    Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose)."""
+    Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose). An AI rule tripped by a
+    README line that isn't about contributing, nor under a heading that is, comes back as product-mention."""
     out = []
     for source, text in texts:
         workflow = source.startswith(".github/workflows/")
+        readme, heading = bool(README_RX.search(source)), ""
         for no, line in enumerate(text.splitlines(), 1):
+            if readme and re.match(r"#{1,6}\s", line):
+                heading = line
             if workflow:
                 hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
             else:
@@ -2163,6 +2175,8 @@ def policy_findings(texts):
                 hits[hits.index("cla")] = "no-cla"
             if "no-autonomous-ai" in hits or "no-ai-attribution" in hits:
                 hits.remove("ai-restriction") if "ai-restriction" in hits else None
+            if readme and AI_RULES & set(hits) and not (CONTRIB_RX.search(line) or CONTRIB_RX.search(heading)):
+                hits = [h for h in hits if h not in AI_RULES] + ["product-mention"]
             out.extend((rule, source, no, line.strip()) for rule in hits)
     return out
 

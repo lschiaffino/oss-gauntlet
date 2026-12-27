@@ -2924,6 +2924,18 @@ class Policy(OssTest):
                                             "Do not run the e2e suite, agents should never touch the lockfile.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_a_readme_that_describes_an_ai_product_is_not_a_ban(self):
+        line = "A 403 tells an autonomous agent that its approach failed, so it never stops there.\n"
+        r = self.run_policy({"README.md": "# Tool\n## How it works\n" + line, "CONTRIBUTING.md": "Run the tests.\n"})
+        self.assertIn("product-mention      README.md:3", r.stdout)  # still shown, for the run to read
+        self.assertIn("no AI restriction found; also: product-mention", r.stdout)
+        self.assertNotIn("blocklist add", r.stdout)
+        # the same words under a heading about contributing, in a line about PRs or in CONTRIBUTING.md are a policy
+        for files in ({"README.md": "## AI Usage Policy\n" + line},
+                      {"README.md": "# Tool\nAutonomous agents must not open pull requests.\n"},
+                      {"CONTRIBUTING.md": "# Guide\n" + line}):
+            self.assertIn("blocklist add o/r", self.run_policy(files).stdout)
+
     def test_an_ai_domain_is_not_ai(self):
         # 2026-12-22: a README row about the product's API ("connects to wss://api.vuilabs.ai/v1/...
         # using X-API-Key on your backend (never exposed to browsers)") read as an AI restriction
