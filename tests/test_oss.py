@@ -952,6 +952,7 @@ class Suite(OssTest):
         super().setUp()
         self.package("a", issue=7)
         self.env["OSS_SUITE_RECHECK"] = "0.2"
+        self.env["OSS_SUITE_LOAD"] = "100000"
         self.gauntlet = os.path.join(self.home, "contributions", "a", "gauntlet.md")
 
     def read(self, path):
@@ -981,6 +982,16 @@ class Suite(OssTest):
         g = self.read(self.gauntlet)
         self.assertIn("open bad \ufffd utf-8", g)
         self.assertIn("Result: exit 1, fail", g)
+
+    def test_a_failure_on_a_busy_machine_says_so(self):
+        # 2026-12-27: OpenGigantic/hachi's suite failed 3 tests next to two searches and passed them alone
+        self.answer(issue_detail())
+        self.env["OSS_SUITE_LOAD"] = "-1"
+        self.assertIn("the machine was busy", self.oss("suite", "a", "--", "exit 1", ok=False).stdout)
+        self.assertIn("Probably setup, not the change: the machine was busy", self.read(self.gauntlet))
+        self.assertNotIn("the machine was busy", self.oss("suite", "a", "--", "true").stdout)
+        self.env["OSS_SUITE_LOAD"] = "100000"
+        self.assertNotIn("the machine was busy", self.oss("suite", "a", "--", "exit 1", ok=False).stdout)
 
     def test_the_suite_runs_in_the_clone_and_keeps_its_exit_code(self):
         self.answer(issue_detail())

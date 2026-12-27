@@ -52,7 +52,8 @@
                           (exit 3; no recheck for a follow-up of a PR of ours). Appends the command, exit code and output tail to gauntlet.md
                           and exits with the suite's code. A failure that comes from the machine
                           (Playwright's browsers not installed, tsc errors next to a dist/ older than
-                          its src/ in a package the diff doesn't touch) is named with its fix
+                          its src/ in a package the diff doesn't touch) is named with its fix, and a
+                          failure on a busy machine says how high the load went
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
@@ -133,6 +134,7 @@ Environment:
   OSS_MERGE_WAIT seconds before `sync` asks again, twice at most, whether a PR conflicts while GitHub
                  is still working it out. Default: 3.
   OSS_SUITE_RECHECK  seconds between issue rechecks while `suite` runs. Default: 300.
+  OSS_SUITE_LOAD  load average per core above which a failed `suite` says the machine was busy. Default: 1.5.
 """
 import base64
 import json
@@ -3051,6 +3053,14 @@ def stale_dists(clone, base, out):
     return stale
 
 
+def machine_load():
+    """The 1-minute load average per core, or 0 where the system has none (Windows)."""
+    try:
+        return os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (AttributeError, OSError):
+        return 0.0
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
@@ -3080,6 +3090,7 @@ def cmd_suite(args):
     shown = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
     started = time.time()
     taken, checks, unreadable = None, 0, 0
+    load_peak = machine_load()
     previous = signal.signal(signal.SIGTERM, _interrupt)
     with open(log_path, "w") as log:
         proc = subprocess.Popen(cmd[0] if len(cmd) == 1 else cmd, shell=len(cmd) == 1, cwd=clone, stdout=log,
@@ -3091,6 +3102,7 @@ def cmd_suite(args):
             next_check = started + every
             while proc.poll() is None:
                 time.sleep(min(1.0, max(0.05, every / 10)))
+                load_peak = max(load_peak, machine_load())
                 if ref and time.time() >= next_check and proc.poll() is None:
                     next_check = time.time() + every
                     checks += 1
@@ -3124,6 +3136,9 @@ def cmd_suite(args):
     else:
         block += ["", "```", tail(out, 15), "```", "", f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
         hints = setup_hints(out) if code else []
+        if code and load_peak > float(os.environ.get("OSS_SUITE_LOAD", "1.5")):
+            hints.append(f"the machine was busy (load up to {load_peak:.1f} per core), which fails tests with short "
+                         "time limits: rerun with nothing next to it, or run the failures with `oss baseline`")
         stale = stale_dists(clone, meta.get("base") or "main", out) if code else []
         if stale:
             hints.append(f"tsc failed and dist/ is older than src/ in packages the diff doesn't touch "
