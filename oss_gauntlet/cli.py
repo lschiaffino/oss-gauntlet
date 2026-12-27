@@ -14,7 +14,8 @@
                           the ledger shows its recorded gates, a suite cut off and the state of its clone
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
-                          and conflicts with the base branch, naming the files), then clean up forks
+                          and conflicts with the base branch, naming the files, and showing the
+                          labels a person added since our last push), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
@@ -1166,6 +1167,42 @@ def closing_notice(items, since):
     return None
 
 
+LABELS_QUERY = """query($url: URI!) {
+  resource(url: $url) {
+    ... on PullRequest {
+      timelineItems(last: 50, itemTypes: [LABELED_EVENT]) {
+        nodes { ... on LabeledEvent { createdAt actor { __typename login } label { name description } } }
+      }
+    }
+  }
+}"""
+
+
+def labels_from_people(url, labels, since):
+    """The labels still on a PR that a person added after `since`, as `who: name (description)`. A label can be
+    the only sign that a maintainer waits on us: on 2026-12-27 LearningCircuit/local-deep-research#11485 got
+    `squash-email-pending` ("Confirm their commit email preference before squash merging") without a comment."""
+    current = {l["name"] for l in labels or []}
+    if not current:
+        return []
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"url={url}", "-f", f"query={LABELS_QUERY}"],
+                       text=True, capture_output=True)
+    try:
+        nodes = json.loads(r.stdout)["data"]["resource"]["timelineItems"]["nodes"] if r.returncode == 0 else []
+    except (ValueError, KeyError, TypeError):
+        return []
+    out = {}
+    for n in nodes:
+        who, label = n.get("actor") or {}, n.get("label") or {}
+        login = who.get("login")
+        if (label.get("name") not in current or n.get("createdAt", "") <= since or not login
+                or login == me() or who.get("__typename") == "Bot" or is_bot(login)):
+            continue
+        about = f" ({label['description']})" if label.get("description") else ""
+        out[label["name"]] = f"{login}: {label['name']}{about}"
+    return list(out.values())
+
+
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
@@ -1235,7 +1272,7 @@ def settled_mergeable(url, answer):
 def sync_pr(e):
     """Refresh a shipped PR's ledger entry from GitHub and return its line for the report."""
     r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                        "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable"],
+                        "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable,labels"],
                        text=True, capture_output=True)
     if r.returncode != 0:
         return f"could not read {e['pr_url']}"
@@ -1279,6 +1316,7 @@ def sync_pr(e):
         e["failing_checks"] = failing
         e["queue_failures"] = queue_failures(pr.get("statusCheckRollup"))
         e["auth_waits"] = auth_waits(pr.get("statusCheckRollup"))
+        e["new_labels"] = labels_from_people(e["pr_url"], pr.get("labels"), since)
         why = []
         if new:
             who = sorted({(c.get("author") or {}).get("login") or "?" for c in new})
@@ -1311,6 +1349,8 @@ def sync_pr(e):
         flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
     elif e["status"] == "shipped" and e.get("auth_waits"):
         flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
+    if e["status"] == "shipped" and e.get("new_labels"):
+        flag += " (labeled by " + "; ".join(e["new_labels"]) + ")"
     return f"{e['status']:10} {e['pr_url']}{flag}"
 
 

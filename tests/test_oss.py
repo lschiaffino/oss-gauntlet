@@ -1267,6 +1267,28 @@ class Sync(OssTest):
         self.rules([["pr view A", self.pr("OPEN", comments=[bot("2026-01-01T00:00:00Z", notice)]), 0]])
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)  # older than our last push
 
+    def test_sync_shows_labels_a_person_added(self):
+        # 2026-12-27: local-deep-research#11485 waited on our answer, and only a label said so
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        event = lambda name, at, login, kind="User", about=None: {
+            "createdAt": at, "actor": {"__typename": kind, "login": login}, "label": {"name": name, "description": about}}
+        events = [event("old", "2026-01-01T00:00:00Z", "boss"), event("size/S", "2026-01-03T00:00:00Z", "sizer", "Bot"),
+                  event("mine", "2026-01-03T00:00:00Z", "me"), event("removed", "2026-01-03T00:00:00Z", "boss"),
+                  event("email-pending", "2026-01-04T00:00:00Z", "boss", about="Confirm the email first")]
+        view = json.loads(self.pr("OPEN"))
+        view["labels"] = [{"name": n} for n in ("old", "size/S", "mine", "email-pending")]
+        timeline = json.dumps({"data": {"resource": {"timelineItems": {"nodes": events}}}})
+        self.rules([["pr view A", json.dumps(view), 0], ["api graphql -F url=A", timeline, 0]])
+        self.assertIn("shipped    A (labeled by boss: email-pending (Confirm the email first))\n", self.oss("sync").stdout)
+        self.assertFalse(self.ledger()["entries"][0]["needs_followup"])  # a label alone asks for no commit
+        self.oss("ack", "a", "answered")
+        self.assertNotIn("labeled", self.oss("sync").stdout)
+
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A"}])
+        self.rules([["pr view A", json.dumps(view), 0], ["api graphql -F url=A", "HTTP 502", 1]])
+        self.assertIn("shipped    A\n", self.oss("sync").stdout)
+
     def test_sync_flags_a_merge_conflict(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])
