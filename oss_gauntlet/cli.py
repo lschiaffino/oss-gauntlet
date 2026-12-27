@@ -10,7 +10,8 @@
                           would cut or reject), the skill installed, the toolchains of the languages
                           we run (node, python3, go, cargo, php, ruby) on PATH, free disk space. Exits 1 on a failure
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
-                          open_prs and max_open, for scripts)
+                          open_prs and max_open, for scripts). A package an interrupted run left out of
+                          the ledger shows its recorded gates, a suite cut off and the state of its clone
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
                           and conflicts with the base branch, naming the files), then clean up forks
@@ -542,6 +543,28 @@ def unregistered_packages(led):
     return found
 
 
+def package_progress(cid):
+    """Where an interrupted package stands, as short notes: the gates with a heading in gauntlet.md, a suite
+    without a result, and what is wrong with the clone. On 2026-12-27 a reboot stopped a run in the middle of a
+    suite, and the next one had to open every file to learn which gates were left."""
+    d = os.path.join(HOME, "contributions", cid)
+    gauntlet, log = os.path.join(d, "gauntlet.md"), os.path.join(d, "suite.log")
+    text = ""
+    if os.path.exists(gauntlet):
+        with open(gauntlet, errors="replace") as f:
+            text = f.read()
+    gates = sorted(set(re.findall(r"^## Gate (\d)\b", text, re.M)))
+    notes = [f"gates recorded: {', '.join(gates)}" if gates else "no gate recorded"]
+    # `suite` writes its result to gauntlet.md after the log is closed, so a newer log has no result yet
+    if os.path.exists(log) and (not text or os.path.getmtime(log) > os.path.getmtime(gauntlet)):
+        notes.append("a suite started and left no result (cut off, or still running)")
+    try:
+        problem = clone_problem(package_meta(cid) or {})
+    except ValueError:
+        problem = "meta.json is not valid JSON"
+    return notes + ([problem] if problem else [])
+
+
 def cmd_status(led, as_json=False):
     loose = unregistered_packages(led)
     if as_json:
@@ -558,6 +581,8 @@ def cmd_status(led, as_json=False):
         print("\nnot in the ledger (an interrupted run? finish its gauntlet and `oss add` it, or remove the dir):")
         for p in loose:
             print(f"  contributions/{p['id']}: {', '.join(p['files']) or 'empty'}")
+            if p["files"]:
+                print(f"    {'; '.join(package_progress(p['id']))}")
 
 
 def slugify(text, words=5):

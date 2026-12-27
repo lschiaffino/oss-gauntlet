@@ -222,6 +222,34 @@ class AddAndStatus(OssTest):
         loose = json.loads(self.oss("status", "--json").stdout)["unregistered"]
         self.assertEqual([p["id"] for p in loose], ["b", "c"])
 
+    def test_status_says_how_far_an_interrupted_package_got(self):
+        self.package("b")
+        d = os.path.join(self.home, "contributions", "b")
+        self.assertIn("    no gate recorded\n", self.oss("status").stdout)
+        with open(os.path.join(d, "gauntlet.md"), "w") as f:
+            f.write("## Gate 1 - Reproduce (oss reproduce)\n\nResult: pass\n")
+        with open(os.path.join(d, "suite.log"), "w") as f:
+            f.write("half a suite\n")
+        os.utime(os.path.join(d, "gauntlet.md"), (1000, 1000))
+        subprocess.run(["git", "checkout", "-q", "-b", "other"], cwd=os.path.join(self.home, "work", "r"), check=True)
+        out = self.oss("status").stdout
+        self.assertIn("gates recorded: 1; a suite started and left no result", out)
+        self.assertIn("work/r is on branch other, not the package branch fix/1", out)
+
+    def test_status_does_not_call_a_finished_suite_cut_off(self):
+        self.package("b")
+        d = os.path.join(self.home, "contributions", "b")
+        with open(os.path.join(d, "suite.log"), "w") as f:
+            f.write("done\n")
+        os.utime(os.path.join(d, "suite.log"), (1000, 1000))
+        self.assertNotIn("left no result", self.oss("status").stdout)
+
+    def test_status_survives_a_broken_meta_json(self):
+        self.package("b")
+        with open(os.path.join(self.home, "contributions", "b", "meta.json"), "w") as f:
+            f.write("{")
+        self.assertIn("contributions/b", self.oss("status").stdout)
+
     def test_status_says_nothing_when_every_package_is_registered(self):
         self.oss("add", self.package("a"))
         self.assertNotIn("not in the ledger", self.oss("status").stdout)

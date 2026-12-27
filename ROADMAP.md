@@ -123,6 +123,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `suite`: a failure on a busy machine says how high the load went (2026-12-27: OpenGigantic/hachi#981's suite failed 3 tests next to two searches, and they passed alone)
 - [x] `doctor`: warn when the disk is nearly full, with the number of clones in `work/` (2026-12-27: a run started builds with 3.8 GB free and 73 GB of old clones)
 - [x] `policy`: a link to `CLAUDE.md` is not an AI restriction (2026-12-27: theBigGavin/marketingdashboard's PR template links its house rules next to "must not FAIL")
+- [x] `status`: an interrupted package says which gates it recorded, whether a suite was cut off and what is wrong with its clone (2026-12-27: a reboot stopped a run mid-suite, and the next one read every file to learn what was left)
 
 ## Tests
 
