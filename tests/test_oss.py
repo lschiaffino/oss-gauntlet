@@ -2955,6 +2955,16 @@ class Policy(OssTest):
                                             "Mail team@vendor.ai, do not send secrets.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_a_link_to_claude_md_is_not_an_ai_restriction(self):
+        out = self.run_policy({"CONTRIBUTING.md": "- [ ] No boundary violations, see [CLAUDE.md](../CLAUDE.md) "
+                                                  "(`check.sh` must not FAIL)\n"
+                                                  "Never commit CLAUDE.local.md.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
+    def test_claude_next_to_a_link_to_claude_md_is_still_ai(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Code written by Claude is not accepted, see CLAUDE.md.\n"}).stdout
+        self.assertIn("ai-restriction       CONTRIBUTING.md:1", out)
+
     def test_ai_next_to_a_domain_is_still_ai(self):
         out = self.run_policy({"CONTRIBUTING.md": "See example.ai. AI-generated pull requests will be closed.\n"}).stdout
         self.assertIn("ai-restriction       CONTRIBUTING.md:1", out)

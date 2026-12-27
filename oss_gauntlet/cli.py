@@ -2083,7 +2083,9 @@ ORG_POLICY_FILES = ["CONTRIBUTING.md", "AI_POLICY.md", "AGENTS.md", "PULL_REQUES
 _BAN = r"(not (be )?(allowed|accepted|permitted)|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
 # "AI" as a word, but not the .ai of a domain or mail address ("wss://api.vuilabs.ai/v1" in a README
 # row about the product's API read as an AI ban on 2026-12-22)
-_AI = r"\b((?<![\w-]\.)AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b|generative|machine[- ]generated|vibe[- ]cod)"
+_AI = r"\b((?<![\w-]\.)AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b(?!(\.local)?\.md)|generative|machine[- ]generated|vibe[- ]cod)"
+# Claude is not the CLAUDE.md a line links to: "No product-boundary violations, see CLAUDE.md (the script must not
+# FAIL)" in theBigGavin/marketingdashboard's PR template came out as an AI restriction on 2026-12-27.
 # "agent" alone is how AGENTS.md talks to its reader ("Agents must not edit dist/"): only a policy when the agent
 # is the one opening the PR / issue / contribution.
 _AGENT_CONTRIB = (r"\b(agents?|agentic|bots?)\b.{0,40}\b(open|submit|send|creat|author|mak)\w*\b.{0,20}"
