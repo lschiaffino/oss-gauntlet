@@ -16,7 +16,7 @@
                           and conflicts with the base branch, naming the files), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
-                          gauntlet.md, before gate 1. Refuses a closed issue, a pull request
+                          gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
                           or a package that already exists; prints the clone and branch commands
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
@@ -574,6 +574,10 @@ def cmd_new(ref, slug=None):
         sys.exit(f"{owner}/{name}#{number} is a pull request, not an issue")
     if issue.get("state") != "open":
         sys.exit(f"{owner}/{name}#{number} is {issue.get('state')}")
+    # Unreadable (None) is not taken: the gates check the issue again.
+    taken = issue_blockers(ref)
+    if taken:
+        sys.exit(f"{owner}/{name}#{number} is taken: {'; '.join(taken)}")
     r = subprocess.run(["gh", "api", f"repos/{owner}/{name}", "--jq", ".default_branch"], text=True, capture_output=True)
     base = r.stdout.strip()
     if r.returncode != 0 or not base:

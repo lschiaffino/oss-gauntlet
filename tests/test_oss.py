@@ -3409,3 +3409,17 @@ class New(OssTest):
         self.assertIn("is a pull request", self.oss("new", "o/r#2", ok=False).stderr)
         self.oss("new", "o/r#3")
         self.assertIn("already exists", self.oss("new", "o/r#3", ok=False).stderr)
+
+    def test_new_refuses_an_issue_someone_else_took(self):
+        # 2026-12-27: `issue` said chunkhound/chunkhound#803 was taken, and `new` right after it made the package.
+        self.write_ledger([])
+        rest = [["api repos/o/r/issues/12", json.dumps({"title": "Crash", "state": "open"}), 0],
+                ["api repos/o/r --jq", "main", 0], ["pr list -R o/r", "[]", 0]]
+        self.rules([["api graphql", issue_detail(assignees=["bob"]), 0]] + rest)
+        err = self.oss("new", "o/r#12", ok=False).stderr
+        self.assertIn("o/r#12 is taken: ", err)
+        self.assertIn("bob", err)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "contributions"))
+                         and os.listdir(os.path.join(self.home, "contributions")))
+        self.rules([["api graphql", issue_detail(), 0]] + rest)
+        self.assertIn("created contributions/", self.oss("new", "o/r#12").stdout)

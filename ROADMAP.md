@@ -119,6 +119,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search --check`: read the issues and the repos' newest PRs four at a time (2026-12-27: a topic search took over five minutes, 73 issues one after another)
 - [x] `search`: count the time a search took as part of the pause before the next one (2026-12-27: 66 searches of 1.4 s each waited 2.1 s more every time)
 - [x] `policy`: a README line that describes an AI product is a product-mention, not a ban (2026-12-27: manifold-security/chicane's README came out with a ready-made blocklist command)
+- [x] `new`: refuse an issue someone else took (2026-12-27: `issue` said chunkhound/chunkhound#803 was taken, and `new` in the same command line made the package anyway)
 
 ## Tests
 
