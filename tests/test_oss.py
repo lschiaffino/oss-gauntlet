@@ -985,6 +985,17 @@ class Suite(OssTest):
         time.sleep(3.5)
         self.assertFalse(os.path.exists(marker), "a child of the suite outlived it")
 
+    def test_a_follow_up_runs_the_whole_suite(self):
+        # 2026-12-26: OpenGigantic/hachi#981's follow-up stopped at 98% because newer PRs mention its issue
+        self.answer(issue_detail(closing=[("https://x/pull/2002", "OPEN", "bob")]))
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "https://x/pull/1"}])
+        r = self.oss("suite", "a", "--", "sleep 0.7; echo '12 passed'")
+        self.assertIn("the PR is already open, so the issue is not rechecked", r.stdout)
+        self.assertEqual(self.gh_calls(), [])
+        g = self.read(self.gauntlet)
+        self.assertIn("Result: exit 0, pass", g)
+        self.assertNotIn("rechecked", g)
+
     def test_an_unreadable_issue_does_not_stop_the_suite(self):
         self.rules([["api graphql", "HTTP 502", 1], ["pr list -R o/r", "[]", 0]])
         r = self.oss("suite", "a", "--", "sleep 0.7")

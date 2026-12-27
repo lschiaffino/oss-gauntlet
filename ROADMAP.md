@@ -113,6 +113,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `notes`: keep what a run learned about working in a repo, and point to it from `sync` and `new` (2026-12-26: three runs in one day dug through old transcripts for how to start F3-Nation/f3-nation's test databases)
 - [x] `sync`: name the files of a merge conflict, and the commits someone else pushed to the PR's branch (2026-12-26: F3-Nation/f3-nation#2220 conflicted for the third time that day, on the same line of coverage thresholds, and a maintainer had merged main into our branch in between)
 - [x] `sync`: Qodo's review comments are a bot's (2026-12-26: F3-Nation/f3-nation#2220 asked for a follow-up over one, and they counted as a person's reply for the brake)
+- [x] `suite`: a follow-up runs to the end, without rechecking the issue (2026-12-26: OpenGigantic/hachi#981's suite was stopped at 98% because three newer PRs mention its issue)
 
 ## Tests
 

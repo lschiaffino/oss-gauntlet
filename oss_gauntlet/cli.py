@@ -49,7 +49,7 @@
                           gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
                           stop the suite as soon as someone else opens a PR or claims the issue
-                          (exit 3). Appends the command, exit code and output tail to gauntlet.md
+                          (exit 3; no recheck for a follow-up of a PR of ours). Appends the command, exit code and output tail to gauntlet.md
                           and exits with the suite's code. A failure that comes from the machine
                           (Playwright's browsers not installed, tsc errors next to a dist/ older than
                           its src/ in a package the diff doesn't touch) is named with its fix
@@ -3009,7 +3009,9 @@ def cmd_suite(args):
     clone = os.path.join(HOME, meta["clone"])
     if not os.path.isdir(clone):
         sys.exit(f"the clone {meta['clone']} is missing")
-    ref = package_issue_ref(cid)
+    # Once our PR is open the race is over: its follow-ups need the whole suite, whoever mentions the issue.
+    published = any(e["id"] == cid and e.get("pr_url") for e in load()["entries"])
+    ref = None if published else package_issue_ref(cid)
     every = float(os.environ.get("OSS_SUITE_RECHECK", "300"))
     log_path = os.path.join(HOME, "contributions", cid, "suite.log")
     shown = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
@@ -3020,7 +3022,8 @@ def cmd_suite(args):
         proc = subprocess.Popen(cmd[0] if len(cmd) == 1 else cmd, shell=len(cmd) == 1, cwd=clone, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         print(f"suite running in {meta['clone']} (pid {proc.pid}), output in contributions/{cid}/suite.log"
-              + (f"; rechecking {ref} every {every:g} s" if ref else ""), flush=True)
+              + (f"; rechecking {ref} every {every:g} s" if ref else "")
+              + ("; the PR is already open, so the issue is not rechecked" if published else ""), flush=True)
         try:
             next_check = started + every
             while proc.poll() is None:
