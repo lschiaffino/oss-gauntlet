@@ -8,7 +8,7 @@
                           cleanup), git and claude on PATH, a valid ledger, RULES.md and
                           interests.yaml in the home (warning on a blocklist line a YAML reader
                           would cut or reject), the skill installed, the toolchains of the languages
-                          we run (node, python3, go, cargo, php, ruby) on PATH. Exits 1 on a failure
+                          we run (node, python3, go, cargo, php, ruby) on PATH, free disk space. Exits 1 on a failure
   oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
                           open_prs and max_open, for scripts)
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
@@ -127,6 +127,7 @@ Environment:
                  ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
   OSS_TOOLCHAIN_DIRS  colon-separated dirs `doctor` looks in for a toolchain that is not on PATH.
                  Default: ~/.cargo/bin:~/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin
+  OSS_DISK_LOW   free GB on the home's disk under which `doctor` warns. Default: 10.
   OSS_FORK_WAIT  seconds between the 10 looks for a new fork in `ship`. Default: 3.
   OSS_SEARCH_PAUSE  seconds between the starts of two calls to the search API in `search` (30 a minute). Default: 2.1.
   OSS_RETRY_WAIT seconds before `search` retries a call that failed on the network or a 5xx. Default: 5.
@@ -2598,6 +2599,23 @@ def email_check(report):
         report("ok", "primary email is private (squash merges use the noreply address)")
 
 
+def disk_check(report):
+    """Warn when the home's disk is nearly full: a build or a suite that runs out of space fails like a bad change."""
+    low = float(os.environ.get("OSS_DISK_LOW", "10"))
+    free = shutil.disk_usage(HOME).free / 1e9
+    if free >= low:
+        report("ok", f"{free:.0f} GB free on the home's disk")
+        return
+    work = os.path.join(HOME, "work")
+    try:
+        clones = sum(e.is_dir() for e in os.scandir(work))
+    except OSError:
+        clones = 0
+    report("warn", f"only {free:.1f} GB free on the home's disk, a build can run out of space"
+           + (f": work/ holds {clones} clones, see the biggest with du -sh {shlex.quote(work)}/* | sort -h"
+              if clones else ""))
+
+
 def cmd_doctor():
     fails = warns = 0
 
@@ -2636,6 +2654,7 @@ def cmd_doctor():
             report("fail", f"{tool} is not on PATH ({why})")
     bash_check(report)
     toolchain_check(report)
+    disk_check(report)
     problems = ledger_problems()
     for p in problems:
         report("fail", f"ledger: {p}")

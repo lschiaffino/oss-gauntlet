@@ -121,6 +121,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: a README line that describes an AI product is a product-mention, not a ban (2026-12-27: manifold-security/chicane's README came out with a ready-made blocklist command)
 - [x] `new`: refuse an issue someone else took (2026-12-27: `issue` said chunkhound/chunkhound#803 was taken, and `new` in the same command line made the package anyway)
 - [x] `suite`: a failure on a busy machine says how high the load went (2026-12-27: OpenGigantic/hachi#981's suite failed 3 tests next to two searches, and they passed alone)
+- [x] `doctor`: warn when the disk is nearly full, with the number of clones in `work/` (2026-12-27: a run started builds with 3.8 GB free and 73 GB of old clones)
 
 ## Tests
 

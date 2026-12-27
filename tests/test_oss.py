@@ -3030,7 +3030,7 @@ class DoctorTest(OssTest):
             os.chmod(path, 0o755)
         os.symlink(sys.executable, os.path.join(bindir, "python3"))  # for the fake gh's shebang
         # only the fake tools and python: a real gh or claude on the machine can't leak in
-        self.env.update(HOME=self.user_home, PATH=bindir)
+        self.env.update(HOME=self.user_home, PATH=bindir, OSS_DISK_LOW="0")
         self.oss("init", self.home)
 
     def doctor(self, ok=True):
@@ -3042,6 +3042,19 @@ class DoctorTest(OssTest):
         d = os.path.join(self.user_home, ".claude", "skills", "oss-gauntlet")
         os.makedirs(d)
         open(os.path.join(d, "SKILL.md"), "w").close()
+
+    def test_warns_when_the_disk_is_nearly_full(self):
+        # 2026-12-27: a run started builds with 3.8 GB free and 73 GB of old clones in work/
+        self.rules([["auth status", AUTH_OK, 0]])
+        self.install_skill()
+        self.env["OSS_DISK_LOW"] = "0"
+        self.assertRegex(self.doctor(), r"ok    \d+ GB free on the home's disk")
+        self.env["OSS_DISK_LOW"] = "1e9"
+        self.assertNotIn("clones", self.doctor())
+        os.makedirs(os.path.join(self.home, "work", "o__r"))
+        out = self.doctor()  # a warning, not a failure
+        self.assertRegex(out, r"warn  only [\d.]+ GB free on the home's disk")
+        self.assertIn("work/ holds 1 clones", out)
 
     def test_warns_about_blocklist_lines_a_yaml_reader_would_misread(self):
         self.rules([["auth status", AUTH_OK, 0]])
