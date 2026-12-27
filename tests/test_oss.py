@@ -3370,6 +3370,42 @@ class BrakeTest(OssTest):
         self.assertIn('U1 (maintainer: "AI-generated")', out)
         self.assertNotIn("U3 (", out)
 
+    def test_an_app_gh_shows_without_its_suffix_is_not_a_person(self):
+        recent = self.ago(days=1)
+        ad = {"author": {"login": "codescene-access"}, "submittedAt": recent,
+              "body": "Gates Passed. Safeguard and uplift AI-generated code."}
+        stale = [{"author": "codescene-access", "at": recent, "words": "AI-generated"}]
+        view = lambda *reviews: ["pr view U1", json.dumps(
+            {"state": "OPEN", "comments": [], "reviews": list(reviews), "statusCheckRollup": [],
+             "reviewDecision": ""}), 0]
+        authors = lambda *pairs: ["api graphql", json.dumps({"data": {"resource": {
+            "comments": {"nodes": [{"author": None}]},
+            "reviews": {"nodes": [{"author": {"login": l, "__typename": t}} for l, t in pairs]}}}}), 0]
+        sync = lambda *rules: (self.write_ledger([self.pr(1, "shipped", complaints=stale)]), self.rules(list(rules)),
+                               self.oss("sync"), self.ledger()["entries"][0])[-1]
+
+        e = sync(view(ad), authors(("codescene-access", "Bot")))
+        self.assertNotIn("complaints", e)  # the one an earlier sync recorded goes too
+        self.assertEqual((e["human_replied"], e["needs_followup"]), (False, False))
+        self.assertIn("brake: off", self.oss("brake").stdout)
+
+        lead = {"author": {"login": "lead"}, "submittedAt": recent, "body": "This is slop."}
+        e = sync(view(ad, lead), authors(("codescene-access", "Bot"), ("lead", "User")))
+        self.assertEqual([c["author"] for c in e["complaints"]], ["lead"])
+        self.assertTrue(e["human_replied"])
+
+        # GitHub can't tell, or a person shares the login: count it, the run reads the thread
+        for answer in (["api graphql", "", 1], authors(("codescene-access", "Bot"), ("codescene-access", "User"))):
+            self.assertEqual(sync(view(ad), answer)["complaints"], stale)
+
+    def test_sync_asks_who_is_a_bot_only_for_logins_it_does_not_know(self):
+        self.write_ledger([self.pr(1, "shipped")])
+        known = [{"author": {"login": l}, "createdAt": self.ago(days=1), "body": "x"} for l in ("me", "codecov")]
+        self.rules([["pr view U1", json.dumps({"state": "OPEN", "comments": known, "reviews": [],
+                                               "statusCheckRollup": [], "reviewDecision": ""}), 0]])
+        self.oss("sync")
+        self.assertFalse([c for c in self.gh_calls() if "resource(url" in c])
+
     def test_no_complaints_reads_none(self):
         self.write_ledger([self.pr(1, "merged", merged_at=self.ago(days=1))])
         self.assertIn("complaints about spam, AI or quality in 7 days: none", self.oss("brake").stdout)

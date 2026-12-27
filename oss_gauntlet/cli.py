@@ -125,7 +125,7 @@ Environment:
   OSS_MIN_STARS / OSS_MAX_STARS  the star range `repos` accepts. Default: 200 / 60000.
   OSS_TODAY_EXCLUDE  comma-separated repos `today` never counts (ex. a repo that commits on its own).
   OSS_BOTS       extra comma-separated logins whose PR comments `sync` ignores (it already
-                 ignores *[bot], *-bot and common report bots like codecov and coderabbitai).
+                 ignores GitHub Apps, *-bot and common report bots like codecov and coderabbitai).
   OSS_TOOLCHAIN_DIRS  colon-separated dirs `doctor` looks in for a toolchain that is not on PATH.
                  Default: ~/.cargo/bin:~/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/usr/local/bin
   OSS_DISK_LOW   free GB on the home's disk under which `doctor` warns. Default: 10.
@@ -957,6 +957,38 @@ def is_bot(login):
     return login.endswith("[bot]") or login.endswith("-bot") or login in BOTS or login in extra
 
 
+AUTHORS_QUERY = """query($url: URI!) {
+  resource(url: $url) {
+    ... on PullRequest {
+      comments(last: 100) { nodes { author { __typename login } } }
+      reviews(last: 100) { nodes { author { __typename login } } }
+    }
+  }
+}"""
+
+
+def mark_bots(url, items):
+    """Give the apps among the authors of a PR's comments and reviews their [bot] suffix back, which
+    `gh pr view` drops, so is_bot knows the ones BOTS doesn't list. On 2026-12-27 the ad under CodeScene's
+    report on gopherium/gophenberg#851 ("uplift AI-generated code") counted as a complaint and held the
+    brake. Asks GitHub only about logins we don't know; when it can't tell, they stay people."""
+    login = lambda c: (c.get("author") or {}).get("login") or ""
+    if all(login(c) in ("", me()) or is_bot(login(c)) for c in items):
+        return
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"url={url}", "-f", f"query={AUTHORS_QUERY}"],
+                       text=True, capture_output=True)
+    try:
+        pr = json.loads(r.stdout)["data"]["resource"] if r.returncode == 0 else {}
+        authors = [n["author"] for k in ("comments", "reviews") for n in pr[k]["nodes"] if n.get("author")]
+        kinds = {(a["login"], a["__typename"]) for a in authors}
+    except (ValueError, KeyError, TypeError):
+        return
+    for c in items:
+        # a person may have the login of an app: then we can't tell them apart
+        if (login(c), "Bot") in kinds and (login(c), "User") not in kinds and not is_bot(login(c)):
+            c["author"]["login"] += "[bot]"
+
+
 def is_red(c):
     return c.get("conclusion") in ("FAILURE", "TIMED_OUT") or c.get("state") in ("FAILURE", "ERROR")
 
@@ -1208,9 +1240,10 @@ def sync_pr(e):
     if r.returncode != 0:
         return f"could not read {e['pr_url']}"
     pr = json.loads(r.stdout)
-    found = complaints(pr["comments"] + pr["reviews"])
-    if found:
-        e["complaints"] = found
+    mark_bots(e["pr_url"], pr["comments"] + pr["reviews"])
+    e["complaints"] = complaints(pr["comments"] + pr["reviews"])
+    if not e["complaints"]:
+        del e["complaints"]  # also one an earlier sync took from a bot
     if pr["state"] == "MERGED":
         e.update(status="merged", merged_at=pr.get("mergedAt"))
     elif pr["state"] == "CLOSED":
