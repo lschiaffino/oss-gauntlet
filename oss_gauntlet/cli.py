@@ -14,8 +14,8 @@
                           the ledger shows its recorded gates, a suite cut off and the state of its clone
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
-                          and conflicts with the base branch, naming the files, and showing the
-                          labels a person added since our last push), then clean up forks
+                          and conflicts with the base branch, naming the files, and showing who
+                          approved and the labels a person added since our last push), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
@@ -1301,6 +1301,16 @@ def settled_mergeable(url, answer):
     return answer
 
 
+def approvers(reviews):
+    """Who approves the PR now: the people whose last approval, change request or dismissal is an approval. A plain
+    comment after it doesn't take it back. GitHub's reviewDecision is empty in a repo that requires no review."""
+    last = {}
+    for r in sorted(reviews, key=lambda r: r.get("submittedAt") or ""):
+        if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            last[(r.get("author") or {}).get("login") or "?"] = r["state"]
+    return sorted(who for who, state in last.items() if state == "APPROVED")
+
+
 def sync_pr(e):
     """Refresh a shipped PR's ledger entry from GitHub and return its line for the report."""
     r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
@@ -1325,6 +1335,7 @@ def sync_pr(e):
                   if (c.get("author") or {}).get("login") != me()
                   and not is_bot((c.get("author") or {}).get("login"))]
         e["human_replied"] = bool(people)
+        e["approved_by"] = approvers([c for c in people if c.get("state")])
         new = [c for c in people if (c.get("createdAt") or c.get("submittedAt") or "") > since]
         failing = failing_checks(pr.get("statusCheckRollup"))
         base = pr.get("baseRefName") or e.get("base")
@@ -1381,6 +1392,8 @@ def sync_pr(e):
         flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
     elif e["status"] == "shipped" and e.get("auth_waits"):
         flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
+    if e["status"] == "shipped" and e.get("approved_by"):
+        flag += f" (approved by {', '.join(e['approved_by'])})"
     if e["status"] == "shipped" and e.get("new_labels"):
         flag += " (labeled by " + "; ".join(e["new_labels"]) + ")"
     return f"{e['status']:10} {e['pr_url']}{flag}"

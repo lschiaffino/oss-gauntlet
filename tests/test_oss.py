@@ -1317,6 +1317,22 @@ class Sync(OssTest):
         self.rules([["pr view A", json.dumps(view), 0], ["api graphql -F url=A", "HTTP 502", 1]])
         self.assertIn("shipped    A\n", self.oss("sync").stdout)
 
+    def test_sync_shows_who_approved(self):
+        # reviewDecision stays empty in a repo that requires no review (2026-12-28: all-contributors/app#840)
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-09T00:00:00+00:00"}])
+        review = lambda who, day, state: {"author": {"login": who}, "submittedAt": f"2026-01-0{day}T00:00:00Z",
+                                          "state": state, "body": ""}
+        reviews = [review("boss", 3, "APPROVED"), review("boss", 1, "CHANGES_REQUESTED"), review("boss", 4, "COMMENTED"),
+                   review("ann", 1, "APPROVED"), review("ann", 2, "DISMISSED"),
+                   review("bob", 1, "APPROVED"), review("bob", 2, "CHANGES_REQUESTED"),
+                   review("coderabbitai", 1, "APPROVED")]
+        self.rules([["pr view A", self.pr("OPEN", reviews=reviews), 0]])
+        self.assertIn("shipped    A (approved by boss)\n", self.oss("sync").stdout)
+        self.assertEqual(self.ledger()["entries"][0]["approved_by"], ["boss"])
+        self.rules([["pr view A", self.pr("OPEN", reviews=reviews[3:]), 0]])
+        self.assertIn("shipped    A\n", self.oss("sync").stdout)
+
     def test_sync_flags_a_merge_conflict(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])

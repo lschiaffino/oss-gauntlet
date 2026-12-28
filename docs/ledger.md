@@ -41,6 +41,7 @@ Written by the CLI:
 | `comment_url` | `ship` | the proposal comment of a `comment` package |
 | `merged_at`, `closed_at` | `sync`, `stats` | when upstream merged or closed the PR |
 | `needs_followup`, `followup_reasons`, `failing_checks`, `base_failing_checks`, `synced_at` | `sync` | why a shipped PR needs attention, and the red checks that also fail on the base branch (not counted) |
+| `approved_by` | `sync` | people whose last review verdict on the open PR is an approval |
 | `new_labels` | `sync` | labels a person added to the PR since our last push or ack, with their description: shown, not counted as a follow-up |
 | `acked_at`, `acked_checks`, `acked_changes`, `acked_conflict`, `ack_note` | `ack` | a flag that was read and needs nothing: `sync` ignores comments up to `acked_at`, those checks, the requested changes and the merge conflict, until our next push |
 | `fork_deleted` | `cleanup`, `sync` | our fork of the repo was deleted |
