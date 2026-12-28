@@ -130,6 +130,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `status`: an interrupted package says which gates it recorded, whether a suite was cut off and what is wrong with its clone (2026-12-27: a reboot stopped a run mid-suite, and the next one read every file to learn what was left)
 - [x] `sync`: ask GitHub which comment authors are apps, and drop a complaint an earlier sync took from one (2026-12-27: the ad under CodeScene's report on gopherium/gophenberg#851 says "AI-generated" and tripped the brake as two complaints)
 - [x] `sync`: show the labels a person added to an open PR, with their description (2026-12-27: LearningCircuit/local-deep-research#11485 got `squash-email-pending`, a maintainer waiting on our answer, and sync said nothing)
+- [x] `policy`: the Apache license header is not a CLA (2026-12-28: apache/iceberg-go only asks for DCO, and its header's "contributor license agreements" said to mark the package needs_cla)
 
 ## Tests
 

@@ -2263,6 +2263,14 @@ NO_CLA_RX = re.compile(r"\bno\s+(CLA|contributor license agreement)\b|"
                        r"\b(CLA|contributor license agreement)\s+(is|are)\s+(not|n't)\b", re.I)
 
 
+# The Apache license header ("Licensed to the Apache Software Foundation (ASF) under one or more contributor license
+# agreements. See the NOTICE file...") opens every file of an ASF repo and asks nobody to sign anything. 2026-12-28:
+# apache/iceberg-go only asks for DCO, and `policy` said to mark the package needs_cla. The header wraps at a
+# different word in every file, so it is blanked in the whole text, keeping the line numbers.
+ASF_HEADER_RX = re.compile(r"Licensed to the Apache Software Foundation(?:(?!contributor)[\s\S]){0,80}"
+                           r"contributor[\s\W]+license[\s\W]+agreements?\b", re.I)
+
+
 # A README also describes the product, and an AI product's reads like a policy: "It tells an autonomous agent its
 # approach failed ... never" (manifold-security/chicane, 2026-12-27) came out as a ban with a blocklist command. A
 # real policy there says so in the line or its heading ("AI Usage Policy" in p2r3/convert).
@@ -2287,6 +2295,7 @@ def policy_findings(texts):
     for source, text in texts:
         workflow = source.startswith(".github/workflows/")
         readme, heading = bool(README_RX.search(source)), ""
+        text = ASF_HEADER_RX.sub(lambda m: "\n" * m.group().count("\n"), text)
         for no, line in enumerate(text.splitlines(), 1):
             if readme and re.match(r"#{1,6}\s", line):
                 heading = line

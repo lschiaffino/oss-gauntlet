@@ -2977,6 +2977,22 @@ class Policy(OssTest):
         self.assertIn("cla                  CONTRIBUTING.md:6", out)
         self.assertIn("CLA: not in cla_signed, mark the package needs_cla", out)
 
+    def test_the_apache_license_header_does_not_ask_for_a_cla(self):
+        # apache/iceberg-go, 2026-12-28: only the header said "contributor license agreements"
+        files = {"CONTRIBUTING.md": "<!--\n - Licensed to the Apache Software Foundation (ASF) under one or more\n"
+                                    " - contributor license agreements.  See the NOTICE file.\n -->\n"
+                                    "All commits must have a `Signed-off-by` line.\n",
+                 "AGENTS.md": "<!--\n  Licensed to the Apache Software Foundation (ASF) under one\n"
+                              "  or more contributor license agreements.  See the NOTICE file\n-->\n"}
+        out = self.run_policy(files).stdout
+        self.assertNotIn("CLA:", out)
+        self.assertIn("dco                  CONTRIBUTING.md:5", out)  # the line numbers stay right
+        # an ASF repo that does ask for one still says so
+        files["CONTRIBUTING.md"] += "Large contributions need an Individual Contributor License Agreement.\n"
+        out = self.run_policy(files).stdout
+        self.assertIn("cla                  CONTRIBUTING.md:6", out)
+        self.assertIn("CLA: not in cla_signed, mark the package needs_cla", out)
+
     def test_plain_mentions_of_ai_are_not_bans(self):
         out = self.run_policy({"README.md": "An AI SDK for building agents with LLMs.\n"}).stdout
         self.assertIn("no AI restriction found", out)
