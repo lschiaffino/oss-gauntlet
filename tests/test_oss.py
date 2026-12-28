@@ -202,6 +202,19 @@ class AddAndStatus(OssTest):
                            {"id": "b", "type": "pr", "repo": "o/s", "status": "merged", "pr_url": "v"}])
         self.assertIn("open PRs: 1/3", self.oss("status").stdout)
 
+    def test_status_counts_the_finished_and_lists_them_with_all(self):
+        # 2026-12-28: 78 finished entries hid the 9 open PRs, and the output was cut in the middle
+        states = ("merged", "shipped", "skipped", "merged", "needs-cla", "followup-ready", "ready", "closed", "dropped")
+        self.write_ledger([{"id": f"p{i}", "type": "pr", "repo": "o/r", "status": s, "pr_url": f"U{i}"}
+                           for i, s in enumerate(states)])
+        listed = lambda out: [line.split()[1] for line in out.splitlines() if " U" in line]
+        out = self.oss("status").stdout
+        self.assertEqual(listed(out), ["p1", "p4", "p5", "p6"])
+        self.assertIn("finished: 2 merged, 1 closed, 1 skipped, 1 dropped (--all lists them)\n", out)
+        out = self.oss("status", "--all").stdout
+        self.assertEqual(listed(out), [f"p{i}" for i in range(len(states))])
+        self.assertNotIn("finished:", out)
+
     def test_status_json_has_the_entries_and_the_budget(self):
         entries = [{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "u", "title": "Fix ü"},
                    {"id": "b", "type": "pr", "repo": "o/s", "status": "ready"}]

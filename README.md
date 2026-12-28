@@ -101,7 +101,7 @@ Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_re
 ```
 oss init [dir]          create a gauntlet home (templates, empty ledger, bin/oss)
 oss doctor              check gh scopes, git, claude, the ledger and the skill
-oss status              list contributions and the open-PR budget
+oss status [--all]      list what is in flight (--all: everything) and the open-PR budget
 oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
                         then clean up forks
 oss add <meta.json>     register a package that passed the gauntlet

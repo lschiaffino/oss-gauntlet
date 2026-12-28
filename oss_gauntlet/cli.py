@@ -9,7 +9,9 @@
                           interests.yaml in the home (warning on a blocklist line a YAML reader
                           would cut or reject), the skill installed, the toolchains of the languages
                           we run (node, python3, go, cargo, php, ruby) on PATH, free disk space. Exits 1 on a failure
-  oss status [--json]     list contributions and the open-PR budget (--json: the entries plus
+  oss status [--all] [--json]
+                          list the contributions in flight, how many finished and the open-PR
+                          budget (--all: the finished ones too; --json: every entry plus
                           open_prs and max_open, for scripts). A package an interrupted run left out of
                           the ledger shows its recorded gates, a suite cut off and the state of its clone
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
@@ -575,7 +577,10 @@ def package_progress(cid):
     return notes + ([problem] if problem else [])
 
 
-def cmd_status(led, as_json=False):
+FINISHED = ("merged", "closed", "skipped", "dropped")
+
+
+def cmd_status(led, as_json=False, everything=False):
     loose = unregistered_packages(led)
     if as_json:
         json.dump({"open_prs": len(open_prs(led)), "max_open": MAX_OPEN, "entries": led["entries"],
@@ -584,8 +589,14 @@ def cmd_status(led, as_json=False):
         return
     if not led["entries"]:
         print("ledger is empty")
+    done = {}
     for e in led["entries"]:
-        print(f"{e['status']:15} {e['id']:45} {e.get('pr_url') or e.get('issue_url', '')}")
+        if e["status"] in FINISHED and not everything:
+            done[e["status"]] = done.get(e["status"], 0) + 1
+        else:
+            print(f"{e['status']:15} {e['id']:45} {e.get('pr_url') or e.get('issue_url', '')}")
+    if done:
+        print("finished: " + ", ".join(f"{done[s]} {s}" for s in FINISHED if s in done) + " (--all lists them)")
     print(f"\nopen PRs: {len(open_prs(led))}/{MAX_OPEN}")
     if loose:
         print("\nnot in the ledger (an interrupted run? finish its gauntlet and `oss add` it, or remove the dir):")
@@ -3519,7 +3530,7 @@ def main(argv):
     led = load()
     c = a[0]
     if c == "status":
-        cmd_status(led, "--json" in a)
+        cmd_status(led, "--json" in a, "--all" in a)
     elif c == "sync":
         cmd_sync(led)
         cmd_cleanup(led)
