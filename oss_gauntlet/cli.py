@@ -90,7 +90,8 @@
                           ring 2: the same labels plus `contributions welcome`, `accepting prs`,
                           `status: accepting prs`, `good-first-issue` and `help-wanted`, in any
                           repo, issues created in the last N days
-                          (default 3), one search per language we can run, same filters
+                          (default 3), the common and the rarer labels in one search each per
+                          language we can run (up to 300 issues), same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
                           tag [maybe fixed] an issue a merged PR mentions, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
@@ -1552,14 +1553,16 @@ def cmd_repos(args):
 
 
 SEARCH_LABELS = ("good first issue", "help wanted")
-SEARCH_LIMIT = 30
+SEARCH_LIMIT = 100  # per term: one call
+SEED_LIMIT = 30
 SEARCH_PAUSE = float(os.environ.get("OSS_SEARCH_PAUSE", "2.1"))  # the search API allows 30 calls a minute
 FRESH_LANGUAGES = ("TypeScript", "JavaScript", "Python", "Go", "Rust", "PHP", "Ruby")  # what we can run locally
-FRESH_LIMIT = 50
+FRESH_LIMIT = 300  # per language: at most three calls
 # ring 2 also reads the rarer "take this" labels: on 2026-12-21 (22 h) both rings were thin and these had to be
 # searched by hand
-FRESH_LABELS = SEARCH_LABELS + ("contributions welcome", "accepting prs", "status: accepting prs",
-                                "good-first-issue", "help-wanted")
+# in a search of their own: next to the common ones they fall past the page limit (flint-fyi/flint#4419, 2026-12-28)
+RARE_LABELS = ("contributions welcome", "accepting prs", "status: accepting prs")
+FRESH_LABELS = (SEARCH_LABELS + ("good-first-issue", "help-wanted"), RARE_LABELS)
 
 
 def flow_list(val):
@@ -1658,29 +1661,40 @@ def search_turn():
 search_turn.last = None
 
 
+def label_search(query, labels, sort, limit, describe):
+    """Up to `limit` open, unassigned issues with any of the labels, newest `sort` first. GitHub reads
+    label:"a","b" as either one, so all the labels cost one call per 100 issues instead of one each (`gh search`
+    can't say it: it quotes the whole qualifier)."""
+    q = f"{query} label:{','.join(json.dumps(l) for l in labels)} is:issue is:open no:assignee archived:false"
+    out = []
+    for page in range(1, limit // 100 + 1):
+        search_turn()
+        progress(describe + (f", page {page}" if page > 1 else ""))
+        res = gh_json(["gh", "api", "search/issues", "-X", "GET", "-f", f"q={q}", "-f", f"sort={sort}",
+                       "-f", "per_page=100", "-f", f"page={page}"]) or {}
+        out += [{"repo": i["repository_url"].split("/repos/", 1)[1], "number": i["number"], "title": i["title"],
+                 "updatedAt": i["updated_at"], "comments": i.get("comments", 0), "url": i["html_url"]}
+                for i in res.get("items") or []]
+        if len(out) >= res.get("total_count", 0) or not res.get("items"):
+            break
+    return out
+
+
 def search_issues(selected, since):
     """{url: issue} for the label searches of the selected topics, deduplicated by URL."""
     found, searched = {}, 0
-    total = sum(len(t["search_terms"]) for t in selected.values()) * len(SEARCH_LABELS)
+    total = sum(len(t["search_terms"]) for t in selected.values())
     for name, t in selected.items():
         for term in t["search_terms"]:
-            for label in SEARCH_LABELS:
-                search_turn()
-                searched += 1
-                progress(f"search {searched}/{total}: {name} '{term}' [{label}], {len(found)} issues so far")
-                res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
-                               "--updated", f">={since}", "--sort", "updated", "--limit", str(SEARCH_LIMIT),
-                               "--json", "repository,number,title,updatedAt,commentsCount,url",
-                               "--", f"{term} in:title,body"]) or []
-                for i in res:
-                    found.setdefault(i["url"], {"repo": i["repository"]["nameWithOwner"], "number": i["number"],
-                                                "title": i["title"], "updatedAt": i["updatedAt"],
-                                                "comments": i.get("commentsCount", 0), "url": i["url"]})
+            searched += 1
+            for i in label_search(f"{term} in:title,body updated:>={since}", SEARCH_LABELS, "updated", SEARCH_LIMIT,
+                                  f"search {searched}/{total}: {name} '{term}', {len(found)} issues so far"):
+                found.setdefault(i["url"], i)
         for seed in t["seed_repos"]:
             progress(f"seed {seed}")
             for label in SEARCH_LABELS:
                 res = gh_json(["gh", "issue", "list", "-R", seed, "--state", "open", "--label", label,
-                               "--search", f"no:assignee updated:>={since}", "--limit", str(SEARCH_LIMIT),
+                               "--search", f"no:assignee updated:>={since}", "--limit", str(SEED_LIMIT),
                                "--json", "number,title,updatedAt,url,comments"]) or []
                 for i in res:
                     found.setdefault(i["url"], {"repo": seed, "number": i["number"], "title": i["title"],
@@ -1691,20 +1705,12 @@ def search_issues(selected, since):
 
 def fresh_issues(since):
     """{url: issue} for the ring-2 search: the labels in any repo, created since `since`, per language."""
-    found, searched = {}, 0
-    total = len(FRESH_LANGUAGES) * len(FRESH_LABELS)
-    for lang in FRESH_LANGUAGES:
-        for label in FRESH_LABELS:
-            search_turn()
-            searched += 1
-            progress(f"search {searched}/{total}: {lang} [{label}], {len(found)} issues so far")
-            res = gh_json(["gh", "search", "issues", "--state", "open", "--no-assignee", "--label", label,
-                           "--language", lang, "--created", f">={since}", "--sort", "created",
-                           "--limit", str(FRESH_LIMIT), "--json", "repository,number,title,updatedAt,commentsCount,url"])
-            for i in res or []:
-                found.setdefault(i["url"], {"repo": i["repository"]["nameWithOwner"], "number": i["number"],
-                                            "title": i["title"], "updatedAt": i["updatedAt"],
-                                            "comments": i.get("commentsCount", 0), "url": i["url"]})
+    found = {}
+    turns = [(lang, labels) for lang in FRESH_LANGUAGES for labels in FRESH_LABELS]
+    for n, (lang, labels) in enumerate(turns, 1):
+        for i in label_search(f"language:{lang} created:>={since}", labels, "created", FRESH_LIMIT,
+                              f"search {n}/{len(turns)}: {lang} [{labels[0]}, ...], {len(found)} issues so far"):
+            found.setdefault(i["url"], i)
     return found
 
 

@@ -1755,8 +1755,13 @@ blocklist:
 
 def found(repo, number, title="Bug", days=1, comments=0):
     upd = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"repository": {"nameWithOwner": repo}, "number": number, "title": title, "updatedAt": upd,
-            "commentsCount": comments, "url": f"https://github.com/{repo}/issues/{number}"}
+    return {"repository_url": f"https://api.github.com/repos/{repo}", "number": number, "title": title,
+            "updated_at": upd, "comments": comments, "html_url": f"https://github.com/{repo}/issues/{number}"}
+
+
+def hits(issues, total=None):
+    """The search API's answer."""
+    return json.dumps({"total_count": len(issues) if total is None else total, "items": issues})
 
 
 def listed(repo, number, title="Seed bug"):
@@ -1773,27 +1778,27 @@ class Search(OssTest):
 
     def test_runs_every_term_and_seed_repo_with_both_labels_and_dedupes(self):
         self.rules([
-            ["search issues", json.dumps([found("a/b", 1), found("a/b", 2), found("bad/repo", 3)]), 0],
+            ["api search/issues", hits([found("a/b", 1), found("a/b", 2), found("bad/repo", 3)]), 0],
             ["issue list -R seed/one", json.dumps([listed("seed/one", 9)]), 0],
             ["api graphql", repo_answer(repo("a/b", stars=900), repo("seed/one", stars=5000)), 0],
         ])
         r = self.oss("search")
         calls = self.gh_calls()
-        searches = [c for c in calls if c.startswith("search issues")]
-        self.assertEqual(len(searches), 6)  # 3 terms x 2 labels
+        searches = [c for c in calls if c.startswith("api search/issues")]
+        self.assertEqual(len(searches), 3)  # one per term, both labels at once
         self.assertEqual(len([c for c in calls if c.startswith("issue list")]), 2)
-        self.assertTrue(any("--label good first issue" in c and "whatsapp in:title,body" in c for c in searches))
-        self.assertTrue(any("--label help wanted" in c and "live-chat in:title,body" in c for c in searches))
+        self.assertTrue(all('label:"good first issue","help wanted"' in c and "no:assignee" in c for c in searches))
+        self.assertTrue(any("q=live-chat in:title,body" in c for c in searches))
         lines = [l for l in r.stdout.splitlines() if "#" in l]
         self.assertEqual([l.split()[1] for l in lines], ["seed/one#9", "a/b#2", "a/b#1"])
         self.assertIn("2c", lines[0])
         self.assertIn("3 issues in 2 repos", r.stdout)
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertNotIn("bad/repo", calls[-1])  # blocklisted repos are not even looked up
-        self.assertIn("search 1/6: chat 'whatsapp' [good first issue], 0 issues so far", r.stderr)
-        self.assertIn("search 6/6: games 'pixel-art' [help wanted]", r.stderr)
+        self.assertIn("search 1/3: chat 'whatsapp', 0 issues so far", r.stderr)
+        self.assertIn("search 3/3: games 'pixel-art'", r.stderr)
         self.assertIn("seed seed/one", r.stderr)
-        self.assertNotIn("search 1/6", r.stdout)  # progress never mixes with the results
+        self.assertNotIn("search 1/3", r.stdout)  # progress never mixes with the results
 
     def test_issues_we_already_sent_a_pr_for_are_tagged(self):
         # freescout#5974 (2026-12-23) was listed as a candidate again after our PR for it was merged
@@ -1801,7 +1806,7 @@ class Search(OssTest):
                             "pr_url": "https://github.com/a/b/pull/40"},
                            {"id": "y", "repo": "a/b", "issue_url": "https://github.com/a/b/issues/2",
                             "status": "skipped"}])
-        self.rules([["search issues", json.dumps([found("a/b", 1), found("a/b", 2)]), 0],
+        self.rules([["api search/issues", hits([found("a/b", 1), found("a/b", 2)]), 0],
                     ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
         out = self.oss("search", "games").stdout
         self.assertIn("[ours: merged #40] ", next(l for l in out.splitlines() if "a/b#1 " in l))
@@ -1813,14 +1818,14 @@ class Search(OssTest):
                             "pr_url": "https://github.com/o/one/pull/2"},
                            {"id": "20200101-p-old-1", "repo": "p/old", "issue": 1, "status": "merged",
                             "pr_url": "https://github.com/p/old/pull/2"}])
-        self.rules([["search issues", json.dumps([found("o/two", 5), found("p/new", 6)]), 0],
+        self.rules([["api search/issues", hits([found("o/two", 5), found("p/new", 6)]), 0],
                     ["api graphql", repo_answer(repo("o/two", stars=900), repo("p/new", stars=800)), 0]])
         out = self.oss("search", "games").stdout
         self.assertIn("[owner got our PR today: o/one] ", next(l for l in out.splitlines() if "o/two#5 " in l))
         self.assertNotIn("[owner", next(l for l in out.splitlines() if "p/new#6 " in l))
 
     def test_dependency_dashboards_and_scanner_alerts_are_left_out(self):
-        self.rules([["search issues", json.dumps([
+        self.rules([["api search/issues", hits([
             found("a/b", 1, "Dependency Dashboard"), found("a/b", 2, "Snyk vulnerability [SNYK-JS-X-1]"),
             found("a/b", 3, "Dependency dashboard page crashes on load")]), 0],
                     ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
@@ -1829,22 +1834,22 @@ class Search(OssTest):
         self.assertIn("left out 2 dependency dashboards and scanner alerts", out)
 
     def test_a_network_failure_is_retried_once(self):
-        self.env.update(FAKE_GH_FAIL_ONCE="search issues|" + os.path.join(self.home, "failed"))
-        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+        self.env.update(FAKE_GH_FAIL_ONCE="api search/issues|" + os.path.join(self.home, "failed"))
+        self.rules([["api search/issues", hits([found("a/b", 1)]), 0],
                     ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
         r = self.oss("search", "games")
-        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("search issues")]), 3)  # 2 labels + 1 retry
-        self.assertIn("retrying gh search issues: Post", r.stderr)
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("api search/issues")]), 2)  # the search and its retry
+        self.assertIn("retrying gh api search/issues: Post", r.stderr)
         self.assertNotIn("warning:", r.stderr)
         self.assertIn("a/b#1", r.stdout)
         self.assertNotIn("incomplete", r.stdout)
 
     def test_a_search_that_keeps_failing_is_reported_as_incomplete(self):
-        self.rules([["search issues", "HTTP 502: Bad Gateway", 1]])
+        self.rules([["api search/issues", "HTTP 502: Bad Gateway", 1]])
         r = self.oss("search", "games")
-        self.assertEqual(len(self.gh_calls()), 4)  # each of the 2 searches tried twice
-        self.assertIn("warning: gh search issues failed: HTTP 502", r.stderr)
-        self.assertIn("incomplete: 2 searches failed after retrying", r.stdout)
+        self.assertEqual(len(self.gh_calls()), 2)  # tried twice
+        self.assertIn("warning: gh api search/issues failed: HTTP 502", r.stderr)
+        self.assertIn("incomplete: 1 search failed after retrying", r.stdout)
 
     def test_a_rate_limit_is_waited_out(self):
         fake = os.path.join(self.home, "fakebin", "gh")
@@ -1853,36 +1858,36 @@ class Search(OssTest):
             script = f.read()
         limit = f"""
 count = open({count!r}).read() if os.path.exists({count!r}) else ""
-if args.startswith("search issues") and len(count) < 2:
+if args.startswith("api search/issues") and len(count) < 2:
     open({count!r}, "w").write(count + "x")
     sys.stderr.write("HTTP 403: API rate limit exceeded for user ID 1. timestamp 2026-12-26 10:50:20")
     sys.exit(1)
 """
         with open(fake, "w") as f:
             f.write(script.replace("flaky = os.environ", limit + "flaky = os.environ", 1))
-        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+        self.rules([["api search/issues", hits([found("a/b", 1)]), 0],
                     ["api graphql", repo_answer(repo("a/b", stars=900)), 0]])
         r = self.oss("search", "games")
-        self.assertEqual(r.stderr.count("rate limited, waiting 0 s: gh search issues"), 2)
+        self.assertEqual(r.stderr.count("rate limited, waiting 0 s: gh api search/issues"), 2)
         self.assertNotIn("warning:", r.stderr)
         self.assertIn("a/b#1", r.stdout)
 
     def test_a_rate_limit_that_never_lifts_ends_as_incomplete(self):
-        self.rules([["search issues", "HTTP 403: API rate limit exceeded", 1]])
+        self.rules([["api search/issues", "HTTP 403: API rate limit exceeded", 1]])
         r = self.oss("search", "games")
-        self.assertEqual(len(self.gh_calls()), 8)  # each of the 2 searches: the call and 3 waits
+        self.assertEqual(len(self.gh_calls()), 4)  # the call and 3 waits
         self.assertIn("incomplete", r.stdout)
 
     def test_a_bad_query_is_not_retried(self):
-        self.rules([["search issues", "Invalid search query", 1]])
+        self.rules([["api search/issues", "Invalid search query", 1]])
         r = self.oss("search", "games")
-        self.assertEqual(len(self.gh_calls()), 2)
+        self.assertEqual(len(self.gh_calls()), 1)
         self.assertNotIn("retrying", r.stderr)
 
     def test_a_single_topic(self):
-        self.rules([["search issues", "[]", 0]])
+        self.rules([["api search/issues", "[]", 0]])
         r = self.oss("search", "games")
-        self.assertEqual(len(self.gh_calls()), 2)
+        self.assertEqual(len(self.gh_calls()), 1)
         self.assertIn("0 issues in 0 repos", r.stdout)
 
     def test_drops_repos_with_an_open_package_in_cooldown_or_failing_the_rules(self):
@@ -1892,7 +1897,7 @@ if args.startswith("search issues") and len(count) < 2:
             {"id": "y", "type": "pr", "repo": "cool/one", "status": "closed", "shipped_at": recent},
         ])
         self.rules([
-            ["search issues", json.dumps([found("open/one", 1), found("cool/one", 2), found("old/one", 3),
+            ["api search/issues", hits([found("open/one", 1), found("cool/one", 2), found("old/one", 3),
                                           found("ok/one", 4)]), 0],
             ["issue list", "[]", 0],
             ["api graphql", repo_answer(repo("ok/one"), repo("old/one", days=90)), 0],
@@ -1904,24 +1909,25 @@ if args.startswith("search issues") and len(count) < 2:
         self.assertIn("dropped 1: no push in 30d", r.stdout)
 
     def test_days_sets_the_updated_filter(self):
-        self.rules([["search issues", "[]", 0]])
+        self.rules([["api search/issues", "[]", 0]])
         self.oss("search", "games", "--days", "3")
         since = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
-        self.assertIn(f"--updated >={since}", self.gh_calls()[0])
+        self.assertIn(f"updated:>={since}", self.gh_calls()[0])
 
     def test_a_failing_search_warns_and_goes_on(self):
-        self.rules([["search issues --state open --no-assignee --label good", "rate limited", 1],
-                    ["search issues", json.dumps([found("ok/one", 4)]), 0],
+        self.rules([["api search/issues -X GET -f q=whatsapp", "Invalid search query", 1],
+                    ["issue list", "[]", 0],
+                    ["api search/issues", hits([found("ok/one", 4)]), 0],
                     ["api graphql", repo_answer(repo("ok/one")), 0]])
-        r = self.oss("search", "games")
-        self.assertIn("warning", r.stderr)
+        r = self.oss("search", "chat")
+        self.assertIn("warning: gh api search/issues failed", r.stderr)
         self.assertIn("ok/one#4", r.stdout)
 
     def test_pauses_between_search_api_calls_but_not_before_the_first(self):
         self.env["OSS_SEARCH_PAUSE"] = "0.4"
-        self.rules([["search issues", "[]", 0]])
+        self.rules([["api search/issues", "[]", 0]])
         t0 = time.monotonic()
-        self.oss("search", "games")  # 2 search calls -> one pause
+        self.oss("search", "chat")  # 2 terms -> one pause
         self.assertGreaterEqual(time.monotonic() - t0, 0.4)
 
     def test_the_pause_counts_the_time_the_search_itself_took(self):
@@ -1939,31 +1945,47 @@ if args.startswith("search issues") and len(count) < 2:
 
     def test_fresh_searches_each_language_and_label_by_creation_date(self):
         self.rules([
-            ["search issues", json.dumps([found("a/b", 1), found("bad/repo", 3)]), 0],
+            ["api search/issues", hits([found("a/b", 1), found("bad/repo", 3)]), 0],
             ["api graphql", repo_answer(repo("a/b", stars=300)), 0],
         ])
         r = self.oss("search", "--fresh")
-        searches = [c for c in self.gh_calls() if c.startswith("search issues")]
-        self.assertEqual(len(searches), 49)  # 7 languages x 7 labels
+        searches = [c for c in self.gh_calls() if c.startswith("api search/issues")]
+        self.assertEqual(len(searches), 14)  # 7 languages x the common labels and the rare ones
         since = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
-        self.assertTrue(all(f"--created >={since}" in c for c in searches))
-        self.assertTrue(any("--label help wanted --language Rust" in c for c in searches))
+        self.assertTrue(all(f"created:>={since}" in c for c in searches))
+        self.assertTrue(any("q=language:Rust " in c for c in searches))
         for label in ("contributions welcome", "accepting prs", "status: accepting prs", "good-first-issue",
                       "help-wanted"):
-            self.assertTrue(any(f"--label {label} --language Go" in c for c in searches), label)
+            self.assertTrue(any("language:Go " in c and f'"{label}"' in c for c in searches), label)
         self.assertFalse(any("in:title,body" in c for c in searches))  # no topic terms
         self.assertFalse([c for c in self.gh_calls() if c.startswith("issue list")])  # no seed repos
         self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#1"])
         self.assertIn("dropped 1: blocklisted", r.stdout)
         self.assertIn("fresh, languages: TypeScript", r.stdout)
-        self.assertIn("search 1/49: TypeScript [good first issue], 0 issues so far", r.stderr)
-        self.assertIn("search 49/49: Ruby [help-wanted], 2 issues so far", r.stderr)
+        self.assertIn("search 1/14: TypeScript [good first issue, ...], 0 issues so far", r.stderr)
+        self.assertIn("search 14/14: Ruby [contributions welcome, ...], 2 issues so far", r.stderr)
+
+    def test_a_search_with_more_than_a_page_reads_up_to_three(self):
+        def page(n):
+            return hits([found("a/b", n * 100 + i) for i in range(100)], total=900)
+        cli.search_turn.last = None
+        asked = []
+        def answer(cmd):
+            asked.append(next(a for a in cmd if a.startswith("page=")))
+            return json.loads(page(len(asked)))
+        with mock.patch.object(cli, "SEARCH_PAUSE", 0), mock.patch.object(cli, "gh_json", side_effect=answer), \
+                mock.patch.object(cli, "progress"):
+            got = cli.label_search("language:Go", ("a", "b"), "created", 300, "search")
+            self.assertEqual((asked, len(got)), (["page=1", "page=2", "page=3"], 300))
+            asked.clear()
+            self.assertEqual(len(cli.label_search("x", ("a",), "updated", 100, "search")), 100)
+        self.assertEqual(asked, ["page=1"])
 
     def test_fresh_drops_every_repo_of_a_blocklisted_owner(self):
         with open(os.path.join(self.home, "interests.yaml"), "a") as f:
             f.write("  - repo: badorg/*\n    reason: org-wide AI ban\n")
         self.rules([
-            ["search issues", json.dumps([found("a/b", 1), found("badorg/new-repo", 2), found("badorg2/x", 3)]), 0],
+            ["api search/issues", hits([found("a/b", 1), found("badorg/new-repo", 2), found("badorg2/x", 3)]), 0],
             ["api graphql", repo_answer(repo("a/b", stars=300), repo("badorg2/x", stars=300)), 0],
         ])
         r = self.oss("search", "--fresh")
@@ -1984,7 +2006,7 @@ if args.startswith("search issues") and len(count) < 2:
                 "comments": {"nodes": [{"author": {"login": "y"}, "authorAssociation": "NONE", "createdAt": now,
                                         "body": b} for b in comments]}}}}})
         self.rules([
-            ["search issues", json.dumps([found("a/b", n) for n in range(1, 6)]), 0],
+            ["api search/issues", hits([found("a/b", n) for n in range(1, 6)]), 0],
             ["api graphql -F owner=a -F name=b -F number=1", detail(mentioned=["https://github.com/a/b/pull/8"]), 0],
             ["api graphql -F owner=a -F name=b -F number=2", detail(assignees=["someone"]), 0],
             ["api graphql -F owner=a -F name=b -F number=3", detail(prs=["https://github.com/a/b/pull/9"]), 0],
@@ -2010,7 +2032,7 @@ if args.startswith("search issues") and len(count) < 2:
         busy = [pr("p1", 1), pr("p2", 2), pr("p3", 3), pr("p3", 4), pr("old", 30)]
         calm = [pr("q1", 1), pr("q2", 1, "MEMBER"), pr("dependabot[bot]", 1), pr("me", 1), pr("q3", 20)]
         self.rules([
-            ["search issues", json.dumps([found("a/b", 1), found("c/d", 2)]), 0],
+            ["api search/issues", hits([found("a/b", 1), found("c/d", 2)]), 0],
             ["api graphql -F owner", issue_detail(), 0],
             ["api repos/a/b/pulls", json.dumps(busy), 0],
             ["api repos/c/d/pulls", json.dumps(calm), 0],
@@ -2026,7 +2048,7 @@ if args.startswith("search issues") and len(count) < 2:
     def test_check_reads_issues_and_repos_side_by_side_and_keeps_the_order(self):
         numbers = range(1, 5)
         self.rules([
-            ["search issues", json.dumps([found(f"a/r{n}", n) for n in numbers]), 0],
+            ["api search/issues", hits([found(f"a/r{n}", n) for n in numbers]), 0],
             ["api graphql -F owner=a -F name=r3", issue_detail(assignees=["someone"]), 0],
             ["api graphql -F owner", issue_detail(), 0],
             ["api repos/", "[]", 0],
@@ -2041,17 +2063,17 @@ if args.startswith("search issues") and len(count) < 2:
         self.assertIn("hidden 1 taken issues: 1 assigned", r.stdout)
 
     def test_without_check_issues_are_not_read(self):
-        self.rules([["search issues", json.dumps([found("a/b", 1)]), 0],
+        self.rules([["api search/issues", hits([found("a/b", 1)]), 0],
                     ["api graphql", repo_answer(repo("a/b")), 0]])
         r = self.oss("search", "games")
         self.assertEqual(len([c for c in self.gh_calls() if c.startswith("api graphql")]), 1)
         self.assertNotIn("hidden", r.stdout)
 
     def test_fresh_takes_days_and_refuses_topics(self):
-        self.rules([["search issues", "[]", 0]])
+        self.rules([["api search/issues", "[]", 0]])
         self.oss("search", "--fresh", "--days", "1")
         since = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
-        self.assertIn(f"--created >={since}", self.gh_calls()[0])
+        self.assertIn(f"created:>={since}", self.gh_calls()[0])
         r = self.oss("search", "--fresh", "games", ok=False)
         self.assertIn("--fresh searches every repo", r.stderr)
 
@@ -2059,7 +2081,7 @@ if args.startswith("search issues") and len(count) < 2:
         langs = ["German (de)", "Czech (cs)", "Dutch (nl)", "Polish (pl)", "Thai (th)"]
         burst = [found("big/fw", 100 + n, f"Missing translations for {l}") for n, l in enumerate(langs)]
         three = [found("small/lib", n, f"Missing docs for {x} option") for n, x in ((1, "a"), (2, "b"), (3, "c"))]
-        self.rules([["search issues", json.dumps(burst + three + [found("big/fw", 50, "Crash on start in dev mode")]), 0],
+        self.rules([["api search/issues", hits(burst + three + [found("big/fw", 50, "Crash on start in dev mode")]), 0],
                     ["api graphql", repo_answer(repo("big/fw", stars=9000), repo("small/lib", stars=300)), 0]])
         r = self.oss("search", "games")
         lines = [l for l in r.stdout.splitlines() if "#" in l and "  " in l and "collapsed" not in l]
