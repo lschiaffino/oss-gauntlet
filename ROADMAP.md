@@ -144,6 +144,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `ship` of a follow-up: push, comment, `followup.md` archived
 - [x] `show` with a real temporary git repo
 - [x] `tests/parallel.py`: the same tests, one process per class (2026-12-25: the serial suite took 79 s before every push)
+- [x] `tests/parallel.py`: split the long classes in batches (2026-12-28: the last cores sat idle while `Sync` finished its 26 tests alone)
 
 ## Docs
 
