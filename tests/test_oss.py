@@ -3339,6 +3339,26 @@ class BrakeTest(OssTest):
         self.assertIn("U9", out)
         self.assertIn("goal today: 5, shipped today: 4, this run: 1", out)
 
+    def test_says_when_the_brake_lifts(self):
+        day = lambda **kw: (datetime.now(timezone.utc) + timedelta(**kw)).astimezone().strftime("%Y-%m-%d %H:%M")
+        merged = [self.pr(n, "merged", merged_at=self.ago(days=1)) for n in range(4)]
+        self.write_ledger(merged + [self.pr(7, "closed", closed_at=self.ago(days=5)),
+                                    self.pr(8, "closed", closed_at=self.ago(days=2, seconds=-30))])
+        before = day(days=5, seconds=31)
+        out = self.oss("brake").stdout  # the later of the two closes decides
+        self.assertTrue(any(f"lifts: {t}, if nothing else trips it" in out
+                            for t in (before, day(days=5, seconds=31))), out)
+        # a low merge rate outlives the 7 days of the close
+        self.write_ledger([self.pr(7, "closed", closed_at=self.ago(days=5, seconds=-30))])
+        before = day(days=9, seconds=31)
+        out = self.oss("brake").stdout
+        self.assertTrue(any(f"lifts: {t}," in out for t in (before, day(days=9, seconds=31))), out)
+        # silent PRs don't age out
+        self.write_ledger([self.pr(n, "shipped", human_replied=False) for n in range(9)])
+        self.assertIn("lifts: not with time alone", self.oss("brake").stdout)
+        self.write_ledger(merged)
+        self.assertNotIn("lifts", self.oss("brake").stdout)
+
     def test_a_pr_we_closed_ourselves_does_not_trip_it(self):
         self.write_ledger([self.pr(1, "merged", merged_at=self.ago(days=2)),
                            self.pr(2, "closed", closed_at=self.ago(days=1), closed_by="Me")])

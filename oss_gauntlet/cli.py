@@ -93,7 +93,8 @@
                           (OSS_FAST_MIN, OSS_FAST_HOURS): finish there quickly or pick another
   oss brake               the volume brake of RULES.md: closed-unmerged PRs in 7 days, merge rate
                           over 14 days, open PRs no person answered; then today's goal (10, or 5
-                          with the brake on), PRs shipped today and the target of this run (max 3)
+                          with the brake on), PRs shipped today and the target of this run (max 3).
+                          With the brake on it says when it lifts if nothing else trips it
   oss stats               shipped, merged, closed, skipped, merge rate and median time to merge
                           (fills in missing merge dates from GitHub and saves them)
   oss merged [--markdown]  the merged PRs, newest first (--markdown: a table for a README or a post)
@@ -2461,10 +2462,34 @@ def brake_state(led, now_=None):
             "this_run": max(0, min(PER_RUN, goal - len(shipped_today)))}
 
 
+def brake_lifts(led, now_=None):
+    """When the brake goes off if nothing else happens: the first moment a close, a complaint or a
+    decided PR ages out of its window and leaves no reason. None when time alone doesn't lift it
+    (too many open PRs no person answered)."""
+    now_ = now_ or datetime.now(timezone.utc)
+    ends = []
+    for e in led["entries"]:
+        ends += [parse_time(c["at"]) + timedelta(days=7) for c in e.get("complaints") or [] if c.get("at")]
+        if e.get("closed_at"):
+            ends.append(parse_time(e["closed_at"]) + timedelta(days=7))
+        decided = e.get("merged_at") or e.get("closed_at")
+        if decided:
+            ends.append(parse_time(decided) + timedelta(days=14))
+    for end in sorted(ends):
+        after = end + timedelta(seconds=1)
+        if after > now_ and not brake_state(led, after)["tripped"]:
+            return after
+    return None
+
+
 def cmd_brake(led):
     b = brake_state(led)
     print("brake: " + ("ON, goal lowered to %d (%s)" % (b["goal"], "; ".join(b["reasons"])) if b["tripped"]
                        else "off"))
+    if b["tripped"]:
+        lifts = brake_lifts(led)
+        print("  lifts: " + (f"{lifts.astimezone():%Y-%m-%d %H:%M}, if nothing else trips it" if lifts
+                             else "not with time alone, it needs replies from people on the open PRs"))
     print("  closed without merge in 7 days: " + (", ".join(e["pr_url"] for e in b["closed"]) or "none"))
     print("  merge rate over 14 days: " + (f"{b['rate']:.0%} ({b['merged']} of {b['decided']})"
                                            if b["rate"] is not None else "no PR decided"))
