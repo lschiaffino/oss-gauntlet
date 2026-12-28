@@ -132,6 +132,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: show the labels a person added to an open PR, with their description (2026-12-27: LearningCircuit/local-deep-research#11485 got `squash-email-pending`, a maintainer waiting on our answer, and sync said nothing)
 - [x] `policy`: the Apache license header is not a CLA (2026-12-28: apache/iceberg-go only asks for DCO, and its header's "contributor license agreements" said to mark the package needs_cla)
 - [x] `cleanup --builds`: list and delete cargo's build caches in the clones we are done with (2026-12-28: a run started with 2.3 GB free, and 43 GB were the target/ of four repos)
+- [x] `issue`: an issue a maintainer offered to someone on another PR's thread is taken (2026-12-28: Siddhant-K-code/agent-trace#1017 read as free an hour after "it's yours if you want it" on the PR it came from)
 
 ## Tests
 

@@ -2660,6 +2660,23 @@ class Issue(OssTest):
         self.assertIn('reserve ', out)
         self.assertIn("reserved for @amy", self.run_issue(issue_detail(comments=[("m", 2, "Reserved for @amy until Friday.")])))
 
+    def test_an_issue_offered_on_the_thread_of_another_pr_is_taken(self):
+        # Siddhant-K-code/agent-trace#1017 (2026-12-28): nothing on the issue said it was offered
+        def offer(body="I've opened #7 for it, and it\u2019s yours if you want it.", by="maint", role="OWNER",
+                  days=1, author="hero"):
+            detail = json.loads(issue_detail(crossrefs=[("https://x/pull/3", "CLOSED", author)]))
+            when = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            node = detail["data"]["repository"]["issue"]["timelineItems"]["nodes"][0]["source"]
+            node["comments"] = {"nodes": [{"author": {"login": by}, "authorAssociation": role, "createdAt": when,
+                                           "body": body}]}
+            return self.run_issue(json.dumps(detail))
+        out = offer()
+        self.assertIn("reserved for @hero", out)
+        self.assertIn("maint on https://x/pull/3", out)
+        for free in (offer(role="NONE"), offer(days=60), offer(author="me"), offer("#70 is yours if you want it."),
+                     offer("I've opened #7 for it.")):
+            self.assertTrue(free.strip().endswith("free"), free)
+
     def test_an_issue_written_for_a_named_contributor_is_taken(self):
         # Siddhant-K-code/agent-trace#931 (2026-12-25): the maintainer opened it for someone who asked for it.
         out = self.run_issue(issue_detail(comments=[("owner", 1, "@sep-zxy, here is the next scoring case, as you "

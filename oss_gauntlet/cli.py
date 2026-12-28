@@ -1926,7 +1926,8 @@ ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
       }
       timelineItems(itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT], last: 100) {
         nodes {
-          ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state body author { login } } } }
+          ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { url state body author { login }
+            comments(last: 20) { nodes { author { login } authorAssociation createdAt body } } } } }
           ... on ConnectedEvent { subject { ... on PullRequest { url state author { login } } } }
         }
       }
@@ -1960,6 +1961,28 @@ RESERVED = re.compile(r"(@[\w-]+)\b[^.\n]{0,40}\b(is|it'?s) yours\b|"
                       r"(@[\w-]+)\b[^\n]{0,160}\bI'?ll assign (it to )?you\b|"
                       r"\b(offered|reserved|saved|kept|held)\b[^.\n]{0,20}\b(for|to)\s+(@[\w-]+|him|her|them)\b"
                       r"[^.\n]{0,15}\bfirst\b|\b(reserved|saved|kept|held) for @[\w-]+", re.I)
+# The same offer made on another PR's thread. Siddhant-K-code/agent-trace#1017 (2026-12-28) read as free an hour
+# after the maintainer closed a contributor's PR with "I've opened #1017 for it, and it's yours if you want it."
+OFFERED_ELSEWHERE = r"(?:#|/issues/)%d\b[^\n]{0,120}\byours\b[^.\n]*"
+
+
+def offered_on_pr(pr, number, since, login):
+    """("<date> <maintainer>", words) when a maintainer's comment on this PR offers the issue to the PR's
+    author, or None. Our own PRs don't count: an offer there is for us."""
+    if number is None or ((pr.get("author") or {}).get("login") or "").lower() == login:
+        return None
+    for c in (pr.get("comments") or {}).get("nodes") or []:
+        who = (c.get("author") or {}).get("login") or ""
+        if c.get("authorAssociation") not in MAINTAINER_ROLES or is_bot(who):
+            continue
+        if datetime.fromisoformat(c["createdAt"].replace("Z", "+00:00")) < since:
+            continue
+        m = re.search(OFFERED_ELSEWHERE % number, (c.get("body") or "").translate(APOSTROPHES), re.I)
+        if m:
+            return f"{c['createdAt'][:10]} {who}", m.group(0).strip()
+    return None
+
+
 # The issue tells contributors to claim it before starting ("Comment `/claim` here to get assigned"). Not taken,
 # but nobody should start before the bot or a maintainer assigns it. Also keeps the instruction itself, written by
 # the maintainer, from reading as a claim.
@@ -2023,6 +2046,7 @@ def issue_report(issue, open_mentions, login, now_=None):
             prs[pr["url"]] = (pr, "closes it" if n.get("willCloseTarget") or n.get("subject") else "mentions it")
     for pr in open_mentions:
         prs.setdefault(pr["url"], (dict(pr, state="OPEN"), "mentions it"))
+    since = now_ - timedelta(days=CLAIM_DAYS)
     for url, (pr, how) in prs.items():
         author = ((pr.get("author") or {}).get("login") or "")
         lines.append(f"PR {pr.get('state', '?').lower():7} {url} by {author or '?'} ({how})")
@@ -2033,11 +2057,14 @@ def issue_report(issue, open_mentions, login, now_=None):
         elif pr.get("state") == "MERGED":
             # martian56/redcell#501 (2026-12-28) stayed open a day after a PR that only mentions it fixed it
             lines.append(f"note    maybe fixed: read {url} and the base branch before starting")
+        offered = offered_on_pr(pr, number, since, login)
+        if offered:
+            lines.append(f"reserve {offered[0]} on {url}: \"{offered[1]}\"")
+            blockers.append(f"reserved for @{author or '?'} on {offered[0].split(' ', 1)[0]}")
     done = fixed_by_maintainer(issue)
     if done:
         lines.append(f"done    {done[0]}: \"{done[1]}\"")
         blockers.append(f"{done[0].split(' ', 1)[1]} said it is fixed on {done[0].split(' ', 1)[0]}")
-    since = now_ - timedelta(days=CLAIM_DAYS)
     opening = dict(author=issue.get("author"), createdAt=issue["createdAt"], body=issue.get("body"))
     for c in [opening, *issue["comments"]["nodes"]]:
         who = ((c.get("author") or {}).get("login") or "")
