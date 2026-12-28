@@ -23,8 +23,8 @@
   oss add <meta.json>     register a package that passed the gauntlet (status: ready)
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
-                          Refuses when the clone is not on the package branch or has uncommitted
-                          changes. Screenshots go in contributions/<id>/images/ and pr.md links
+                          Refuses when the clone is not on the package branch, has uncommitted
+                          changes or a new commit by user@machine.local. Screenshots go in contributions/<id>/images/ and pr.md links
                           them as images/<file>: they are uploaded to a branch of their own on the
                           fork, never into the PR's diff
   oss ready <id> [--no-ci] [--yes]
@@ -79,7 +79,7 @@
                           already merged or open in the repo (from the ledger). Given a package
                           id, checks the issue in contributions/<id>/meta.json (run it between
                           gates). Exits 1 when the issue is taken, or when the package's clone is
-                          not on its branch or has uncommitted changes
+                          not on its branch, has uncommitted changes or a new commit by user@machine.local
   oss search [topic]... [--days N]
                           run the `good first issue` / `help wanted` searches of every topic in
                           interests.yaml (terms and seed repos), drop repos that fail the repo
@@ -747,6 +747,27 @@ def clone_problem(e):
     return None
 
 
+MACHINE_DOMAIN = re.compile(r"(\.(local|lan|localdomain|home|\(none\))|^localhost)$", re.I)
+
+
+def author_problem(e):
+    """Why the unpublished commits of a PR package carry an address no one chose, or None. A clone without user.email
+    makes git commit as user@machine-name: theBigGavin/marketingdashboard#23 was opened on 2026-12-27 with a commit
+    by someone@Some-Mac.local, public for good. Only commits no remote has count: the rest can't be taken back."""
+    if e.get("type") != "pr" or not e.get("clone"):
+        return None
+    clone = os.path.join(HOME, e["clone"])
+    r = subprocess.run(["git", "log", "--format=%h%x09%ae%x09%ce", "HEAD", "--not", "--remotes"], cwd=clone, text=True,
+                       capture_output=True)
+    for line in r.stdout.splitlines() if r.returncode == 0 else []:
+        sha, *emails = line.split("\t")
+        for email in emails:
+            if MACHINE_DOMAIN.search(email.rpartition("@")[2]):
+                return (f"commit {sha} is by {email}, the name of this machine: set user.name and user.email in "
+                        f"{e['clone']}, then git commit --amend --reset-author --no-edit (rebase for an older commit)")
+    return None
+
+
 def fork_commits_missing(clone, branch):
     """Commits on the fork's copy of the PR branch that the clone doesn't have, as 'sha author: subject'.
     A maintainer can push to an outside PR's branch; pushing a follow-up on top fails as a non-fast-forward
@@ -834,6 +855,9 @@ def cmd_ship(led, cid, yes):
     problem = clone_problem(e)
     if problem:
         sys.exit(f"{problem}: not publishing (check out {e['branch']} and commit or stash first)")
+    problem = author_problem(e)
+    if problem:
+        sys.exit(f"not publishing: {problem}")
     if e.get("needs_cla"):
         signed = cla_signed_for(e["repo"])
         print(f"NOTE: the CLA is already signed ({signed} in cla_signed)." if signed
@@ -2260,7 +2284,7 @@ def cmd_issue(ref):
     for line in lines:
         print("  " + line)
     print("  " + our_history(load(), f"{owner}/{name}"))
-    problem = clone_problem(meta) if meta else None
+    problem = (clone_problem(meta) or author_problem(meta)) if meta else None
     if problem:
         print(f"clone: {problem}")
     print("free" if free else "taken: " + "; ".join(blockers))
@@ -3436,6 +3460,9 @@ def cmd_followup(led, cid):
     problem = clone_problem(e)
     if problem:
         sys.exit(f"{problem}: commit the follow-up on {e.get('branch')} first")
+    problem = author_problem(e)
+    if problem:
+        sys.exit(problem)
     clone = os.path.join(HOME, e["clone"])
     r = subprocess.run(["git", "rev-list", "--count", f"fork/{e['branch']}..HEAD"], cwd=clone, text=True,
                        capture_output=True)

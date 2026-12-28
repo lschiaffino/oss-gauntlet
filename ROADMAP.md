@@ -134,6 +134,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `cleanup --builds`: list and delete cargo's build caches in the clones we are done with (2026-12-28: a run started with 2.3 GB free, and 43 GB were the target/ of four repos)
 - [x] `issue`: an issue a maintainer offered to someone on another PR's thread is taken (2026-12-28: Siddhant-K-code/agent-trace#1017 read as free an hour after "it's yours if you want it" on the PR it came from)
 - [x] `search`: ask for all the labels in one call (2026-12-28: 66 topic and 49 fresh searches, one per label, ran into the 30 calls a minute and took several minutes)
+- [x] `ship`, `followup`, `issue`: refuse a new commit by user@machine.local (2026-12-28: theBigGavin/marketingdashboard#23 was open with one, from a clone where `user.email` was never set)
 
 ## Tests
 

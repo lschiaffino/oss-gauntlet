@@ -750,6 +750,34 @@ class ShipCloneState(OssTest):
         self.assertIn("detached HEAD", r.stderr)
         self.assertFalse(any(c.startswith("pr comment") for c in self.gh_calls()))
 
+    def commit_as(self, email, role="--author"):
+        with open(os.path.join(self.clone, "lib.py"), "a") as f:
+            f.write("z = 3\n")
+        if role == "--author":
+            git("commit", "-q", "-am", "more", f"--author=Me <{email}>", cwd=self.clone)
+        else:
+            subprocess.run(["git", "commit", "-q", "-am", "more"], cwd=self.clone, check=True, capture_output=True,
+                           env=dict(GIT_ENV, GIT_COMMITTER_EMAIL=email))
+
+    def test_a_commit_by_the_machine_is_refused(self):
+        for role in ("--author", "committer"):
+            with self.subTest(role):
+                self.commit_as("me@Mac-mini.local", role)
+                err = self.refused()
+                self.assertIn("is by me@Mac-mini.local, the name of this machine", err)
+                self.assertIn("--reset-author", err)
+                self.rules([["api graphql", issue_detail(), 0], ["pr list -R o/r", "[]", 0]])
+                self.assertIn("clone: commit ", self.oss("issue", "a", ok=False).stdout)
+                self.rules([["api graphql", issue(), 0]])
+                git("reset", "-q", "--hard", "HEAD~1", cwd=self.clone)
+
+    def test_a_machine_commit_a_remote_already_has_and_real_addresses_pass(self):
+        self.commit_as("me@Mac-mini.local")
+        git("update-ref", "refs/remotes/fork/fix/1", "HEAD", cwd=self.clone)  # published: too late to change
+        self.commit_as("1+me@users.noreply.github.com")
+        self.commit_as("me@localhost.example.com")
+        self.assertIn("cancelled", self.oss("ship", "a", ok=False, answer="n\n").stderr)
+
     def test_issue_by_package_id_exits_1_when_the_clone_is_off_its_branch(self):
         self.rules([["api graphql", issue_detail(), 0], ["pr list -R o/r", "[]", 0]])
         self.assertTrue(self.oss("issue", "a").stdout.endswith("free\n"))
@@ -2426,6 +2454,9 @@ class Followup(OssTest):
             f.write("# review\n")
         self.assertIn("uncommitted", self.oss("followup", "a", ok=False).stderr)
         self.git("commit", "-q", "-am", "Address review", cwd=clone)
+        self.git("commit", "-q", "--amend", "--no-edit", "--author=Me <me@box.lan>", cwd=clone)
+        self.assertIn("is by me@box.lan", self.oss("followup", "a", ok=False).stderr)
+        self.git("commit", "-q", "--amend", "--no-edit", "--author=Me <me@example.com>", cwd=clone)
         self.assertIn("a followup-ready: 1 new commit(s)", self.oss("followup", "a").stdout)
         self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
 
