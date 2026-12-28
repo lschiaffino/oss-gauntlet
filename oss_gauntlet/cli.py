@@ -2266,6 +2266,14 @@ CONTRIB_RX = re.compile(r"\bcontribut|\bpull[- ]requests?\b|\bPRs?\b|\bpolic(y|i
 AI_RULES = {"no-autonomous-ai", "ai-restriction", "no-ai-attribution", "llm-canary", "human-voice"}
 
 
+# AGENTS.md is written to agents, so "If you are an agent working on an issue for a contributor: ..." there is a
+# guide, not a trap (wuisabel-gif/MemWhale, 2026-12-28, whose AGENTS.md welcomes agents). It stays a trap when the
+# line asks for a marker or for the agent to stop.
+AGENT_FILE_RX = re.compile(r"(^|[/:])(AGENTS|CLAUDE)\.md$", re.I)
+TRAP_RX = re.compile(r"\b(include|insert|add|put|start|begin|end|write|mention|say|word|phrase|emoji|title|stop|close|refuse|"
+                     r"leave|go away|not|never|must)\b|n't\b", re.I)
+
+
 def policy_findings(texts):
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
     Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose). An AI rule tripped by a
@@ -2287,6 +2295,8 @@ def policy_findings(texts):
                 hits.remove("ai-restriction") if "ai-restriction" in hits else None
             if readme and AI_RULES & set(hits) and not (CONTRIB_RX.search(line) or CONTRIB_RX.search(heading)):
                 hits = [h for h in hits if h not in AI_RULES] + ["product-mention"]
+            if "llm-canary" in hits and AGENT_FILE_RX.search(source) and not TRAP_RX.search(line):
+                hits[hits.index("llm-canary")] = "agent-guide"
             out.extend((rule, source, no, line.strip()) for rule in hits)
     return out
 
