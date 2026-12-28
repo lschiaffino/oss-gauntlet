@@ -2215,7 +2215,10 @@ class Today(OssTest):
     def test_exclude_from_the_environment_and_no_goal(self):
         self.env["OSS_TODAY_EXCLUDE"] = "me/bot, o/r"
         self.rules([["api graphql", self.answer(), 0]])
-        self.assertIn("commits: 4, PRs opened: 1", self.oss("today").stdout)
+        out = self.oss("today").stdout
+        self.assertIn("commits: 4, PRs opened: 0", out)
+        self.assertIn("  PR    1 in o/r  (not counted)", out)
+        self.assertNotIn("https://github.com/o/r/pull/7", out)
 
     def test_private_repos_are_not_counted(self):
         self.rules([["api graphql", self.answer(), 0]])

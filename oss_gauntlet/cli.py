@@ -100,7 +100,8 @@
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded and private repos are listed but not
-                          counted, and PRs in private repos are left out
+                          counted, PRs in an excluded repo show as one line with
+                          how many, and PRs in private repos are left out
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
@@ -149,6 +150,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -2401,8 +2403,13 @@ def cmd_today(args):
         print(f"  {n:>4}  {repo}" + (f"  ({'private, ' if private else ''}not counted)" if skipped else ""))
     prs = [n["pullRequest"] for n in cc["pullRequestContributions"]["nodes"]
            if n.get("pullRequest") and not n["pullRequest"]["repository"].get("isPrivate")]
+    skipped_prs = Counter(pr["repository"]["nameWithOwner"] for pr in prs
+                          if pr["repository"]["nameWithOwner"].lower() in exclude)
+    prs = [pr for pr in prs if pr["repository"]["nameWithOwner"] not in skipped_prs]
     for pr in prs:
         print(f"  PR    {pr['url']}  {pr['title'][:70]}")
+    for repo, n in skipped_prs.most_common():
+        print(f"  PR    {n} in {repo}  (not counted)")
     line = f"commits: {counted}" + (f" of {goal}" + (" (goal met)" if counted >= goal else "") if goal else "")
     print(line + f", PRs opened: {len(prs)}")
 

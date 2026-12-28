@@ -66,6 +66,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss today`: commits and PRs the GitHub user made today, from `contributionsCollection`
 - [x] `oss brake`: the volume brake of RULES.md (closed-unmerged in 7 days, merge rate over 14 days, open PRs no person answered) and the target of the run. Until 2026-12-20 every run worked it out by hand from the ledger, and `sync` didn't record whether a person ever replied
 - [x] `oss today`: don't count private repos (2026-12-20: 4 commits in a private repo showed up as open source work)
+- [x] `oss today`: PRs in an excluded repo show as one line and don't count, like its commits (2026-12-27: 48 PRs of one excluded repo buried the external ones, and the total said 74)
 - [x] `oss brake`: read the complaints too. `sync` records comments and reviews from people that read like a complaint about spam, AI-made PRs or quality, and `brake` trips on one from the last 7 days and prints the words (2026-12-22: every run still printed "read the PR threads" and nobody did)
 - [x] `reproduce`, `baseline` and `suite`: output that isn't UTF-8 no longer crashes the gate; the bad bytes show as U+FFFD (2026-12-22: bield's Go tests on macOS print a file name with a `\xff` byte and all three died with a traceback)
 - [x] `oss blocklist add`: quote a reason a YAML parser would misread (`: ` inside, a leading `[`, a trailing `:`), and read the quotes back (2026-12-23: a reason written as `reason: AI Usage Policy: ...` left the home's interests.yaml unreadable by any YAML parser)
