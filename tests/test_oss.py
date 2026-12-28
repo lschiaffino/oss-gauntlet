@@ -1932,18 +1932,19 @@ if args.startswith("search issues") and len(count) < 2:
 
     def test_check_hides_issues_someone_else_holds(self):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        def detail(assignees=(), prs=(), comments=(), body=""):
+        def detail(assignees=(), prs=(), comments=(), body="", mentioned=()):
             return json.dumps({"data": {"repository": {"issue": {
                 "title": "t", "state": "OPEN", "createdAt": now, "url": "u", "body": body, "author": {"login": "x"},
                 "labels": {"nodes": []}, "assignees": {"nodes": [{"login": a} for a in assignees]},
                 "closedByPullRequestsReferences": {"nodes": [{"url": p, "state": "OPEN", "author": {"login": "z"}}
                                                              for p in prs]},
-                "timelineItems": {"nodes": []},
+                "timelineItems": {"nodes": [{"source": {"url": p, "state": "MERGED", "author": {"login": "z"}}}
+                                             for p in mentioned]},
                 "comments": {"nodes": [{"author": {"login": "y"}, "authorAssociation": "NONE", "createdAt": now,
                                         "body": b} for b in comments]}}}}})
         self.rules([
             ["search issues", json.dumps([found("a/b", n) for n in range(1, 6)]), 0],
-            ["api graphql -F owner=a -F name=b -F number=1", detail(), 0],
+            ["api graphql -F owner=a -F name=b -F number=1", detail(mentioned=["https://github.com/a/b/pull/8"]), 0],
             ["api graphql -F owner=a -F name=b -F number=2", detail(assignees=["someone"]), 0],
             ["api graphql -F owner=a -F name=b -F number=3", detail(prs=["https://github.com/a/b/pull/9"]), 0],
             ["api graphql -F owner=a -F name=b -F number=4", "boom", 1],
@@ -1954,6 +1955,8 @@ if args.startswith("search issues") and len(count) < 2:
         self.assertEqual([l.split()[1] for l in r.stdout.splitlines() if "#" in l], ["a/b#5", "a/b#4", "a/b#1"])
         self.assertIn("a/b#5", next(l for l in r.stdout.splitlines() if "[claim first]" in l))
         self.assertEqual(r.stdout.count("[claim first]"), 1)
+        self.assertIn("a/b#1", next(l for l in r.stdout.splitlines() if "[maybe fixed]" in l))
+        self.assertEqual(r.stdout.count("[maybe fixed]"), 1)
         self.assertIn("hidden 2 taken issues: ", r.stdout)
         self.assertIn("1 assigned", r.stdout)
         self.assertIn("1 open PR", r.stdout)
@@ -2591,6 +2594,7 @@ class Issue(OssTest):
     def test_a_merged_pr_that_only_mentions_the_issue_does_not_block(self):
         out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/6", "MERGED", "jay", False, "Part of #7, fixes #70")]))
         self.assertIn("PR merged  https://x/pull/6 by jay (mentions it)", out)
+        self.assertIn("note    maybe fixed: read https://x/pull/6 and the base branch before starting", out)
         self.assertTrue(out.strip().endswith("free"), out)
 
     def test_our_own_pr_does_not_block(self):

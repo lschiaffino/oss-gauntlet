@@ -58,6 +58,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss issue` / `search --check`: a claim-first rule posted by a bot of the repo ("ask here to be assigned ... a PR for an issue that is not assigned is closed automatically") is a note too (2026-12-23: kornia/kornia-rs#1900 read as free; the rule was in a github-actions comment, not the issue)
 - [x] `oss search`: tag issues we already sent a PR for (`[ours: merged #N]`), not hide them, since an umbrella issue takes one PR per item (2026-12-23: freescout-help-desk/freescout#5974 was listed again after our PR for it was merged, because the maintainer left the issue open)
 - [x] `oss issue` / `search --check`: a "claimed" or "in progress" label with nobody assigned means taken (2026-12-25: three lacs-project/sysknife issues labeled `claimed` read as free)
+- [x] `oss issue` / `search --check`: an open issue that a merged PR mentions may be fixed already: a note, and a `[maybe fixed]` tag in the list (2026-12-28: martian56/redcell#501 was cloned before the run saw that main had the fix)
 
 ## Reporting
 

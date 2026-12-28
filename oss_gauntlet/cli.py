@@ -89,7 +89,7 @@
                           (default 3), one search per language we can run, same filters
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
-                          tag [fast] the repos where 3+ people opened outside PRs in the last 6 h
+                          tag [maybe fixed] an issue a merged PR mentions, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
                           (OSS_FAST_MIN, OSS_FAST_HOURS): finish there quickly or pick another
   oss brake               the volume brake of RULES.md: closed-unmerged PRs in 7 days, merge rate
                           over 14 days, open PRs no person answered; then today's goal (10, or 5
@@ -1670,7 +1670,7 @@ def collapse_bursts(rows):
     of its first issue, with the numbers of the rest. Other rows pass through with an empty list."""
     groups = {}
     for i in rows:
-        shape = title_shape(i["title"].removeprefix("[claim first] "))
+        shape = title_shape(i["title"].removeprefix("[maybe fixed] ").removeprefix("[claim first] "))
         if shape:
             groups.setdefault((i["repo"].lower(), shape), []).append(i)
     bursts = {id(g[0]): g[1:] for g in groups.values() if len(g) >= BURST}
@@ -1818,6 +1818,8 @@ def cmd_search(led, args):
                     taken[i["url"]] = blockers[0]
                 elif any(l.startswith("note    claim first") for l in lines):
                     i["title"] = "[claim first] " + i["title"]
+                if not blockers and any(l.startswith("note    maybe fixed") for l in lines):
+                    i["title"] = "[maybe fixed] " + i["title"]
         rows = [i for i in rows if i["url"] not in taken]
         fast = fast_repos(sorted({i["repo"] for i in rows}), login)
         for i in rows:
@@ -1974,6 +1976,9 @@ def issue_report(issue, open_mentions, login, now_=None):
             blockers.append(f"open PR {url}")
         elif pr.get("state") == "MERGED" and (how == "closes it" or fixes_issue(pr.get("body"), number)):
             blockers.append(f"fixed by merged PR {url}")
+        elif pr.get("state") == "MERGED":
+            # martian56/redcell#501 (2026-12-28) stayed open a day after a PR that only mentions it fixed it
+            lines.append(f"note    maybe fixed: read {url} and the base branch before starting")
     done = fixed_by_maintainer(issue)
     if done:
         lines.append(f"done    {done[0]}: \"{done[1]}\"")
