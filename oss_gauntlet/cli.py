@@ -62,7 +62,8 @@
                           straight as skipped)
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
-                          flagging those comments and checks, and flags again on anything newer
+                          flagging those comments and checks, shows the note instead, and flags
+                          again on anything newer
   oss cleanup             delete forks of repos where nothing of ours is still open
   oss cleanup --builds [--yes]
                           list cargo's target/ directories in the clones with nothing of ours in flight,
@@ -1257,6 +1258,8 @@ def cmd_ack(led, cid, note=None):
              needs_followup=False, followup_reasons=[])
     if note:
         e["ack_note"] = note
+    elif not before:
+        e.pop("ack_note", None)  # it explained a flag from before our last push
     save(led)
     print(f"{cid} acked" + (f": {'; '.join(reasons)}" if reasons else ""))
 
@@ -1392,6 +1395,8 @@ def sync_pr(e):
         flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
     elif e["status"] == "shipped" and e.get("auth_waits"):
         flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
+    if e["status"] == "shipped" and acked(e) and e.get("ack_note") and not e.get("needs_followup"):
+        flag += f" (acked: {e['ack_note']})"
     if e["status"] == "shipped" and e.get("approved_by"):
         flag += f" (approved by {', '.join(e['approved_by'])})"
     if e["status"] == "shipped" and e.get("new_labels"):

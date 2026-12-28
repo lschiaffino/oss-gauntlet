@@ -136,6 +136,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search`: ask for all the labels in one call (2026-12-28: 66 topic and 49 fresh searches, one per label, ran into the 30 calls a minute and took several minutes)
 - [x] `ship`, `followup`, `issue`: refuse a new commit by user@machine.local (2026-12-28: theBigGavin/marketingdashboard#23 was open with one, from a clone where `user.email` was never set)
 - [x] `sync`: show who approved an open PR (2026-12-28: four approved PRs looked like the ones nobody read, and every run asked GitHub for the reviews by hand)
+- [x] `sync`: show the note of an ack next to its PR (2026-12-28: taiga-family/taiga-ui#15639's red check and the bot findings on gopherium/gophenberg#851 were read again by hand, though earlier runs had acked both)
 
 ## Tests
 

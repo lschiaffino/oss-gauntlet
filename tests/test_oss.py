@@ -1333,6 +1333,29 @@ class Sync(OssTest):
         self.rules([["pr view A", self.pr("OPEN", reviews=reviews[3:]), 0]])
         self.assertIn("shipped    A\n", self.oss("sync").stdout)
 
+    def test_sync_shows_the_note_of_an_ack(self):
+        # 2026-12-28: taiga-ui#15639's red check, acked two days before, looked like one sync had missed
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "last_push": "2026-01-02T00:00:00+00:00"}])
+        red = [{"name": "E2E", "conclusion": "FAILURE"}]
+        self.rules([["pr view A", self.pr("OPEN", checks=red), 0]])
+        self.assertIn("needs follow-up: failing E2E", self.oss("sync").stdout)
+        self.oss("ack", "a", "E2E is red on main too")
+        self.assertIn("shipped    A (acked: E2E is red on main too)\n", self.oss("sync").stdout)
+        # something newer is flagged on its own, and a push of ours ends the ack
+        self.rules([["pr view A", self.pr("OPEN", checks=red + [{"name": "lint", "conclusion": "FAILURE"}]), 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("needs follow-up: failing lint", out)
+        self.assertNotIn("acked:", out)
+        e = self.ledger()["entries"][0]
+        self.write_ledger([dict(e, last_push="2999-01-01T00:00:00+00:00")])
+        self.rules([["pr view A", self.pr("OPEN"), 0]])
+        self.assertIn("shipped    A\n", self.oss("sync").stdout)
+        # an ack with no note doesn't bring back the note of the one that ended
+        self.write_ledger([dict(e, last_push="2026-12-29T00:00:00+00:00", acked_at="2026-12-28T00:00:00+00:00")])
+        self.oss("ack", "a")
+        self.assertNotIn("ack_note", self.ledger()["entries"][0])
+
     def test_sync_flags_a_merge_conflict(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
                             "last_push": "2026-01-02T00:00:00+00:00"}])
