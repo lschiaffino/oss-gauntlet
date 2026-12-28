@@ -1687,6 +1687,47 @@ class Cleanup(OssTest):
         self.assertIn("gh auth refresh -h github.com -s delete_repo", out)
         self.assertFalse(any("o/s" in c for c in self.gh_calls()))
 
+    def cargo_clone(self, name, ignored=True):
+        """A git clone in work/ with a day-old cargo target/ directory; returns its path."""
+        clone = os.path.join(self.home, "work", name)
+        target = os.path.join(clone, "crate", "target")
+        os.makedirs(os.path.join(target, "debug"))
+        subprocess.run(["git", "init", "-q", clone], check=True)
+        with open(os.path.join(clone, ".gitignore"), "w") as f:
+            f.write("target/\n" if ignored else "")
+        for path in ("CACHEDIR.TAG", "debug/app"):
+            with open(os.path.join(target, path), "w") as f:
+                f.write("x" * 4096)
+        old = time.time() - 86400
+        for path in ("CACHEDIR.TAG", "debug/app", "debug", ""):
+            os.utime(os.path.join(target, path), (old, old))
+        return target
+
+    def test_builds_lists_the_cargo_caches_and_deletes_them_only_with_yes(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "clone": "work/o__r"}])
+        target = self.cargo_clone("o__r")
+        out = self.oss("cleanup", "--builds").stdout
+        self.assertIn("would delete work/o__r/crate/target", out)
+        self.assertTrue(os.path.isdir(target))
+        self.assertIn("deleted work/o__r/crate/target", self.oss("cleanup", "--builds", "--yes").stdout)
+        self.assertFalse(os.path.exists(target))
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "work", "o__r", ".gitignore")))
+        self.assertIn("no cargo build caches", self.oss("cleanup", "--builds").stdout)
+
+    def test_builds_keeps_what_is_in_use_or_is_not_a_cache(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/open", "status": "shipped", "clone": "work/o__open"}])
+        kept = [self.cargo_clone("o__open"), self.cargo_clone("o__unignored", ignored=False)]
+        untagged, fresh = self.cargo_clone("o__untagged"), self.cargo_clone("o__fresh")
+        os.remove(os.path.join(untagged, "CACHEDIR.TAG"))
+        os.utime(os.path.join(fresh, "debug"))
+        tracked = self.cargo_clone("o__tracked")
+        subprocess.run(["git", "-C", tracked, "add", "-f", "debug/app"], check=True)
+        out = self.oss("cleanup", "--builds", "--yes").stdout
+        for target in kept + [untagged, fresh, tracked]:
+            self.assertTrue(os.path.isfile(os.path.join(target, "debug", "app")), target)
+        self.assertIn("skipping work/o__fresh/crate/target: written in the last hour", out)
+        self.assertNotIn("deleted", out)
+
     def test_does_not_ask_github_again_once_the_fork_is_gone(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "pr_url": "A",
                             "fork_deleted": True}])

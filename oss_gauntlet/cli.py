@@ -64,6 +64,10 @@
                           (ex. a comment that asks for no change, a known red check): sync stops
                           flagging those comments and checks, and flags again on anything newer
   oss cleanup             delete forks of repos where nothing of ours is still open
+  oss cleanup --builds [--yes]
+                          list cargo's target/ directories in the clones with nothing of ours in flight,
+                          with their size; --yes deletes them. Never one git tracks, one cargo did not
+                          mark as a cache, or one written in the last hour
   oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query,
                           flagged against the repo rules (- reads more names from stdin)
   oss issue <o/r#N|id>    is the issue free? assignees, a "claimed" / "in progress" label, linked PRs, open PRs that mention it,
@@ -1406,6 +1410,56 @@ def cmd_cleanup(led):
             e["fork_deleted"] = True
         print(f"deleted fork {fork}")
     save(led)
+
+
+BUILD_IDLE_S = 3600
+
+
+def cargo_builds(busy):
+    """Cargo's target/ directories in work/, skipping the clones in `busy` (absolute paths). Only what cargo marked
+    as a cache (CACHEDIR.TAG), git ignores and holds no tracked file; links are never followed."""
+    work = os.path.join(HOME, "work")
+    for clone in sorted(os.scandir(work), key=lambda e: e.name) if os.path.isdir(work) else []:
+        if not clone.is_dir(follow_symlinks=False) or os.path.realpath(clone.path) in busy:
+            continue
+        for path, dirs, _ in os.walk(clone.path):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv")]
+            if "target" not in dirs:
+                continue
+            target = os.path.join(path, "target")
+            if os.path.islink(target) or not os.path.isfile(os.path.join(target, "CACHEDIR.TAG")):
+                continue
+            dirs.remove("target")
+            git = ["git", "-C", path]
+            ignored = subprocess.run(git + ["check-ignore", "-q", target], capture_output=True).returncode == 0
+            tracked = subprocess.run(git + ["ls-files", "--", target], text=True, capture_output=True)
+            if ignored and tracked.returncode == 0 and not tracked.stdout:
+                yield target
+
+
+def cmd_cleanup_builds(led, yes):
+    """List, or with --yes delete, the cargo build caches of clones with nothing of ours in flight. The next build
+    makes them again. 2026-12-28: 43 GB of the 73 GB in work/ were the target/ of four repos we were done with."""
+    busy = {os.path.realpath(os.path.join(HOME, e["clone"])) for e in led["entries"]
+            if e.get("clone") and e.get("status") in ACTIVE}
+    total = 0
+    for target in cargo_builds(busy):
+        name = os.path.relpath(target, HOME)
+        newest = max([os.path.getmtime(target)] + [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(target)])
+        if time.time() - newest < BUILD_IDLE_S:
+            print(f"skipping {name}: written in the last hour, a build may be running")
+            continue
+        du = subprocess.run(["du", "-sk", target], text=True, capture_output=True).stdout.split()
+        size = int(du[0]) * 1024 if du else 0
+        if yes:
+            shutil.rmtree(target, ignore_errors=True)
+            if os.path.exists(target):
+                print(f"could not delete all of {name}")
+                continue
+        total += size
+        print(f"{'deleted' if yes else 'would delete'} {name}  {size / 1e9:.1f} GB")
+    print(f"{total / 1e9:.1f} GB {'freed' if yes else 'to free: run it again with --yes'}" if total
+          else "no cargo build caches to delete")
 
 
 REPO_FIELDS = "nameWithOwner stargazerCount pushedAt isArchived isFork licenseInfo { spdxId } primaryLanguage { name }"
@@ -2768,7 +2822,8 @@ def disk_check(report):
     except OSError:
         clones = 0
     report("warn", f"only {free:.1f} GB free on the home's disk, a build can run out of space"
-           + (f": work/ holds {clones} clones, see the biggest with du -sh {shlex.quote(work)}/* | sort -h"
+           + (f": work/ holds {clones} clones, `oss cleanup --builds` lists the cargo caches it can delete, "
+              f"du -sh {shlex.quote(work)}/* | sort -h the biggest"
               if clones else ""))
 
 
@@ -3390,6 +3445,8 @@ def main(argv):
     elif c == "sync":
         cmd_sync(led)
         cmd_cleanup(led)
+    elif c == "cleanup" and "--builds" in a:
+        cmd_cleanup_builds(led, "--yes" in a)
     elif c == "cleanup":
         cmd_cleanup(led)
     elif c == "new" and len(a) > 1:

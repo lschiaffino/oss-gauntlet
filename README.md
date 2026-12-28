@@ -110,6 +110,8 @@ oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow
                         uploads the screenshots pr.md links as images/<file>
 oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
+oss cleanup --builds [--yes]
+                        list (--yes: delete) cargo's build caches in the clones we are done with
 oss repos <o/r>... [-]  stars, last push, license, language of many repos in one query
 oss issue <o/r#N>       is the issue free? assignees, linked PRs, mentions, recent claims
 oss policy <o/r>        flag AI restrictions, co-author trailer bans, claim-first, CLA, DCO
