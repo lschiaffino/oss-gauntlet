@@ -138,6 +138,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: show who approved an open PR (2026-12-28: four approved PRs looked like the ones nobody read, and every run asked GitHub for the reviews by hand)
 - [x] `sync`: show the note of an ack next to its PR (2026-12-28: taiga-family/taiga-ui#15639's red check and the bot findings on gopherium/gophenberg#851 were read again by hand, though earlier runs had acked both)
 - [x] `status`: count the finished entries instead of listing them, `--all` lists them (2026-12-28: 78 finished entries hid the 9 open PRs, and the output was cut in the middle)
+- [x] `<command> --help`: print only that command's lines and run nothing (2026-12-28: `ack --help` looked for an entry called `--help`, and `sync --help` or `cleanup --help` would have run the command)
 
 ## Tests
 

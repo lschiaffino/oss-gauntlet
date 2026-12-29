@@ -125,6 +125,7 @@
                           restrictions, traps for LLMs, descriptions that must be in the author's
                           own voice, actions that auto-close AI PRs, bans on co-author trailers,
                           claim-first rules, CLA and DCO
+  oss <command> --help    print only the lines about that command; runs nothing
 
 Environment:
   OSS_HOME       the gauntlet home (ledger.json, contributions/, work/). Default: the
@@ -3519,10 +3520,20 @@ def cmd_skip(led, cid, reason):
     print(f"{cid} skipped")
 
 
+def command_help(command):
+    """The entries of one command in the usage text ("" for a command that isn't there)."""
+    commands = __doc__.split("\nEnvironment:")[0]
+    entries = re.findall(r"^  oss .*\n(?:   .*\n)*", commands, re.M)
+    return "".join(e for e in entries if e.split()[1] == command)
+
+
 def main(argv):
     a = argv[1:]
     if not a:
         sys.exit(__doc__)
+    # before anything runs: `oss cleanup --help` deleted forks. After a `--` it belongs to the test command.
+    if {"-h", "--help"} & set(a[:a.index("--")] if "--" in a else a):
+        return print((command_help(a[0]) or __doc__).rstrip("\n"))
     if a[0] == "init":
         return cmd_init(a[1:])
     if a[0] == "doctor":

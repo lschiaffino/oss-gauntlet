@@ -3466,7 +3466,8 @@ class PackageTest(unittest.TestCase):
     def test_python_dash_m_runs_the_cli(self):
         r = subprocess.run([sys.executable, "-m", "oss_gauntlet", "--help"], cwd=ROOT, text=True,
                            capture_output=True)
-        self.assertIn("oss init [dir]", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("oss init [dir]", r.stdout)
 
     def test_installed_wheel_gives_an_oss_command_that_can_init_a_home(self):
         try:
@@ -3661,6 +3662,31 @@ class BrakeTest(OssTest):
         self.oss("sync")
         a, b = self.ledger()["entries"]
         self.assertEqual((a["human_replied"], b["human_replied"]), (False, True))
+
+
+class Help(OssTest):
+    def test_help_of_a_command_prints_its_lines_and_runs_nothing(self):
+        # 2026-12-28: `oss ack --help` looked for an entry called --help, and `oss cleanup --help` ran the cleanup
+        out = self.oss("cleanup", "--help").stdout
+        self.assertEqual([l.split()[:3] for l in out.splitlines() if l.startswith("  oss ")],
+                         [["oss", "cleanup", "delete"], ["oss", "cleanup", "--builds"]])
+        self.assertIn("written in the last hour", out)
+        self.assertNotIn("Environment", out)
+        for args in (["sync", "-h"], ["ack", "--help"], ["skip", "a", "--help"], ["init", "--help"], ["today", "--help"]):
+            self.assertTrue(self.oss(*args).stdout.startswith(f"  oss {args[0]} "), args)
+        self.assertEqual(self.gh_calls(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "RULES.md")))
+
+    def test_help_alone_or_of_an_unknown_command_prints_everything(self):
+        for args in (["--help"], ["-h"], ["nope", "--help"]):
+            out = self.oss(*args).stdout
+            self.assertIn("  oss sync ", out)
+            self.assertIn("OSS_HOME", out)
+
+    def test_help_after_the_dashes_belongs_to_the_test_command(self):
+        r = self.oss("suite", "missing", "--", "pytest", "--help", ok=False)
+        self.assertNotIn("oss suite <id>", r.stdout)
+        self.assertNotEqual(r.returncode, 0)
 
 
 class Notes(OssTest):
