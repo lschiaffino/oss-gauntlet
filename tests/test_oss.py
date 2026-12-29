@@ -3267,6 +3267,18 @@ class Policy(OssTest):
         asked = [c for c in self.gh_calls() if "query { extra:" in c][0]
         self.assertNotIn('"HEAD:CONTRIBUTING.md"', asked)
 
+    def test_reads_the_ai_declaration_before_the_contributing_pages(self):
+        # corvus-gateway/corvus, 2026-12-29: its rule for AI-assisted PRs is only in AI-DECLARATION.md
+        tree = "website/en/contributing.md\nAI-DECLARATION.md\ndocs/declaration.md\n"
+        extra = json.dumps({"data": {"extra": {"f0": {"text": "Do not open pull requests written by AI.\n"},
+                                               "f1": {"text": "Run the tests.\n"}}}})
+        self.rules([["api repos/o/r/git/trees/HEAD?recursive=1", tree, 0],
+                    ["api graphql -f query=query { extra:", extra, 0],
+                    ["api graphql", policy_answer({"CONTRIBUTING.md": "Run the tests.\n"}), 0]])
+        out = self.oss("policy", "o/r").stdout
+        self.assertIn("read CONTRIBUTING.md, AI-DECLARATION.md, website/en/contributing.md\n", out)
+        self.assertIn("ai-restriction       AI-DECLARATION.md:1", out)
+
     def test_reads_the_skills_that_tell_agents_how_to_open_a_pr(self):
         # aws-powertools/powertools-lambda-typescript, 2026-12-29: "no AI restriction found"
         rule = ("**CRITICAL: NEVER run `gh pr create` without showing the user the full draft (title + body) first and "

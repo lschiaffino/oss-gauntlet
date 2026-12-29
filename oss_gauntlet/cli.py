@@ -2466,8 +2466,10 @@ POLICY_RULES = [
 
 # Policy pages outside the fixed paths: docs sites keep the real rules there (on 2026-12-20,
 # packages/docs/docs/contributing/ai-usage-policy.md in actualbudget/actual and
-# site/src/content/docs/getting-involved/contributing.mdx in michaelfaith/eslint-plugin-package-json).
-EXTRA_POLICY_RX = re.compile(r"(^|/)(ai[-_ ]?(usage[-_ ]?|contribution[-_ ]?)?polic\w*|contributing)[^/]*\.(md|mdx|rst)$", re.I)
+# site/src/content/docs/getting-involved/contributing.mdx in michaelfaith/eslint-plugin-package-json). Also the
+# AI-DECLARATION.md of ai-declaration.md: corvus-gateway/corvus says there that it takes AI-assisted PRs and wants
+# them to say so, and `policy` never opened it (2026-12-29).
+EXTRA_POLICY_RX = re.compile(r"(^|/)(ai[-_ ]?(usage[-_ ]?|contribution[-_ ]?)?(polic\w*|declaration)|contributing)[^/]*\.(md|mdx|rst)$", re.I)
 EXTRA_POLICY_SKIP = re.compile(r"(^|/)(node_modules|vendor|third_party|\.git)/", re.I)
 EXTRA_POLICY_MAX = 6
 # Skills and instructions for agents about PRs hold rules too: aws-powertools/powertools-lambda-typescript's create-pr
@@ -2486,7 +2488,7 @@ def extra_policy_paths(owner, name, already):
         return []
     paths = [p for p in r.stdout.splitlines()
              if EXTRA_POLICY_RX.search(p) and not EXTRA_POLICY_SKIP.search(p) and p not in already]
-    paths.sort(key=lambda p: (not re.search(r"polic", p, re.I), p.count("/"), p))
+    paths.sort(key=lambda p: (not re.search(r"polic|declaration", p, re.I), p.count("/"), p))
     skills = sorted((p for p in r.stdout.splitlines() if SKILL_POLICY_RX.search(p)),
                     key=lambda p: (not re.search(r"\bpr\b|pull", p, re.I), p))
     return paths[:EXTRA_POLICY_MAX] + skills[:SKILL_POLICY_MAX]
