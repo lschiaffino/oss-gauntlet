@@ -1074,6 +1074,74 @@ class Baseline(OssTest):
         self.assertIn("Result: 1 of 1 not caused by the branch\n", g)
         self.assertEqual(self.worktrees(), 1)
 
+    def go_clone(self, **branch_files):
+        """The clone as a Go module: main has lib.go and old.go, the branch changes one, drops the other and adds new.go."""
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.clone, check=True, capture_output=True, env=GIT_ENV)
+
+        def write(files):
+            for name, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(self.clone, name)), exist_ok=True)
+                with open(os.path.join(self.clone, name), "w") as f:
+                    f.write(text)
+        git("checkout", "-q", "main")
+        write({"go.mod": "module example.com/m\n\ngo 1.20\n", "lib.go": "package m\n\nfunc X() int { return 1 }\n",
+               "old.go": "package m\n\nfunc Old() int { return 1 }\n",
+               "lib_test.go": 'package m\n\nimport "testing"\n\n'
+                              'func TestX(t *testing.T) {\n\tif X() != 1 {\n\t\tt.Fatal("X is not 1")\n\t}\n}\n\n'
+                              'func TestNever(t *testing.T) { t.Fatal("never passes") }\n'})
+        git("add", "-A")
+        git("commit", "-qm", "go module")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("checkout", "-qB", "fix/1")
+        os.remove(os.path.join(self.clone, "old.go"))
+        write({"lib.go": "package m\n\nfunc X() int { return Y() }\n", "new.go": "package m\n\nfunc Y() int { return 2 }\n",
+               **branch_files})
+        git("add", "-A")
+        git("commit", "-qm", "branch")
+
+    def overlay(self, *cmd):
+        tmp = os.path.join(self.home, "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        with mock.patch.dict(os.environ, {"GOFLAGS": "-count=1"}):
+            env = cli.go_overlay(self.clone, cli.base_ref(self.clone, "main"), list(cmd) or ["go", "test", "-run"], tmp)
+        if env is None:
+            return None
+        flags, path = env["GOFLAGS"].split(" -overlay=")
+        self.assertEqual(flags, "-count=1")
+        return json.loads(self.read(path))["Replace"]
+
+    def test_go_overlay_puts_back_changed_and_dropped_files_and_hides_added_ones(self):
+        """2026-12-29: a worktree made Go compile all of stackshy/cloudemu again, over 15 minutes."""
+        self.go_clone()
+        root = os.path.realpath(self.clone)
+        replace = self.overlay()
+        self.assertEqual(set(replace), {os.path.join(root, f) for f in ("lib.go", "old.go", "new.go")})
+        self.assertEqual(replace[os.path.join(root, "new.go")], "")
+        self.assertIn("return 1", self.read(replace[os.path.join(root, "lib.go")]))
+        self.assertIn("func Old", self.read(replace[os.path.join(root, "old.go")]))
+        self.assertIsNone(self.overlay("pytest"))
+        with open(os.path.join(self.clone, "lib.go"), "a") as f:
+            f.write("// not committed\n")
+        self.assertIsNone(self.overlay())
+
+    def test_go_overlay_is_not_used_when_the_branch_changes_other_files(self):
+        self.go_clone(**{"testdata/in.go": "package in\n"})
+        self.assertIsNone(self.overlay())
+
+    @unittest.skipUnless(shutil.which("go"), "needs go")
+    def test_go_tests_run_on_the_base_without_a_worktree(self):
+        self.go_clone()
+        r = self.oss("baseline", "a", "TestX", "TestNever", "--", "go test -run", ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("TestX: passes on the base (the branch broke it)", r.stdout)
+        self.assertIn("TestNever: fails on the base too", r.stdout)
+        g = self.read(self.gauntlet)
+        self.assertIn("with go's -overlay", g)
+        self.assertIn("never passes", g)
+        self.assertIn("Y()", self.read(os.path.join(self.clone, "lib.go")))
+        self.assertEqual(self.worktrees(), 1)
+
     def test_usage_and_unknown_package(self):
         for bad in (["--runs", "0"], ["--runs", "x"], ["--runs"]):
             self.assertIn("usage: oss baseline", self.oss("baseline", "a", *bad, "t", "--", "true", ok=False).stderr)

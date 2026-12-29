@@ -50,6 +50,8 @@
                           base also runs alone on the branch: passing there too means it only fails
                           under the full run's load. Appends to gauntlet.md; exits 1 when a test
                           passes on the base and fails alone on the branch (the branch broke it)
+                          For `go test`, when the branch changed only .go files, it runs in the clone
+                          with -overlay instead: a worktree has another path and compiles everything
   oss suite <id> -- <command>
                           gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
@@ -3102,13 +3104,13 @@ def base_ref(clone, base):
     return None
 
 
-def run_test(cmd, cwd):
+def run_test(cmd, cwd, env=None):
     """Run the test command in the clone: (exit code, combined output). One argument runs through the shell.
     Bytes that aren't UTF-8 (a test that names a file b"bad \\xff") come out as U+FFFD instead of crashing."""
     if len(cmd) == 1:
-        r = subprocess.run(cmd[0], cwd=cwd, shell=True, text=True, errors="replace", capture_output=True)
+        r = subprocess.run(cmd[0], cwd=cwd, shell=True, text=True, errors="replace", capture_output=True, env=env)
     else:
-        r = subprocess.run(cmd, cwd=cwd, text=True, errors="replace", capture_output=True)
+        r = subprocess.run(cmd, cwd=cwd, text=True, errors="replace", capture_output=True, env=env)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
@@ -3273,6 +3275,41 @@ def dep_dirs(clone):
     return found
 
 
+def go_overlay(clone, base, cmd, tmp):
+    """The environment that makes `go test`, run in the clone, compile the base's version of the files the branch
+    changed (go's -overlay flag), or None when only a worktree gives the base. Go's build cache depends on the
+    directory, so a worktree compiles everything again: over 15 minutes for stackshy/cloudemu on 2026-12-29.
+    Only when every changed file is a .go file outside testdata: a test reads any other file from the disk,
+    where the overlay does not reach."""
+    if not re.search(r"\bgo test\b", " ".join(cmd)) or "-overlay" in " ".join(cmd) + os.environ.get("GOFLAGS", ""):
+        return None
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=clone, capture_output=True)
+    dirty = git("status", "--porcelain")
+    diff = git("diff", "--name-status", "--no-renames", "-z", base, "HEAD")
+    if dirty.returncode or dirty.stdout.strip() or diff.returncode:
+        return None
+    fields = [os.fsdecode(f) for f in diff.stdout.split(b"\0") if f]
+    changed = list(zip(fields[1::2], fields[::2]))
+    if not changed or any(not f.endswith(".go") or "testdata" in f.split("/") for f, _ in changed):
+        return None
+    replace = {}
+    for n, (f, status) in enumerate(changed):
+        target = ""  # a file the branch added does not exist on the base
+        if status != "A":
+            old = git("show", f"{base}:{f}")
+            if old.returncode:
+                return None
+            target = os.path.join(tmp, f"{n}.go")
+            with open(target, "wb") as out:
+                out.write(old.stdout)
+        replace[os.path.join(os.path.realpath(clone), f)] = target
+    path = os.path.join(tmp, "overlay.json")
+    with open(path, "w") as out:
+        json.dump({"Replace": replace}, out)
+    return dict(os.environ, GOFLAGS=f"{os.environ.get('GOFLAGS', '')} -overlay={path}".strip())
+
+
 def cmd_baseline(args):
     """Tell pre-existing failures from ones the branch caused, without touching the clone: check out the base in
     a temporary `git worktree`, run each test there, and remove the worktree in a finally. On 2026-12-21 13
@@ -3316,12 +3353,17 @@ def cmd_baseline(args):
     tree = os.path.join(tmp, os.path.basename(os.path.normpath(clone)))
     results = []
     previous = signal.signal(signal.SIGTERM, _interrupt)
+    env = None
     try:
-        r = subprocess.run(["git", "worktree", "add", "--detach", tree, base], cwd=clone, text=True,
-                           capture_output=True)
-        if r.returncode != 0:
-            sys.exit(f"git worktree add failed: {r.stderr.strip()}")
-        for d in dep_dirs(clone):
+        env = go_overlay(clone, base, cmd, tmp)
+        if env:
+            tree = os.path.realpath(clone)
+        else:
+            r = subprocess.run(["git", "worktree", "add", "--detach", tree, base], cwd=clone, text=True,
+                               capture_output=True)
+            if r.returncode != 0:
+                sys.exit(f"git worktree add failed: {r.stderr.strip()}")
+        for d in [] if env else dep_dirs(clone):
             src = os.path.join(clone, d)
             if not os.path.exists(os.path.join(tree, d)):
                 os.symlink(os.path.realpath(src), os.path.join(tree, d))
@@ -3330,7 +3372,7 @@ def cmd_baseline(args):
             print(f"on {meta['base']} ({base[:10]}): {' '.join(c)}" + (f" ({runs} runs)" if runs > 1 else ""), flush=True)
             failed, code, out = 0, 0, ""
             for _ in range(runs):
-                rc, o = run_test(c, tree)
+                rc, o = run_test(c, tree, env)
                 if rc in (126, 127):
                     # The shell's codes for "can't run it" and "command not found". 2026-12-29: the | of an unquoted
                     # test filter became a pipe, no test ran, and fluent/fluentd's gauntlet.md said "pre-existing".
@@ -3340,7 +3382,8 @@ def cmd_baseline(args):
                     failed, code, out = failed + 1, rc, o
             results.append((t, code, out, failed))
     finally:
-        subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=clone, capture_output=True)
+        if not env:  # with the overlay, tree is the clone itself
+            subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=clone, capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
         subprocess.run(["git", "worktree", "prune"], cwd=clone, capture_output=True)
         signal.signal(signal.SIGTERM, previous)
@@ -3369,7 +3412,8 @@ def cmd_baseline(args):
 
     broke = [t for t, _, _, failed in results if failed == 0 and alone.get(t) != 0]
     block = [f"## Baseline (oss baseline, {now()[:16].replace('T', ' ')} UTC)", "",
-             f"Tests that fail on the branch, run on {meta['base']} ({base[:10]}) in a temporary worktree",
+             f"Tests that fail on the branch, run on {meta['base']} ({base[:10]}) "
+             + ("with go's -overlay: the branch's .go files as they are on the base" if env else "in a temporary worktree"),
              f"Command: `{' '.join(cmd)}`", ""]
     for t, code, out, failed in results:
         block += [f"- `{t}`: exit {code}, {verdict(failed, t)}"]

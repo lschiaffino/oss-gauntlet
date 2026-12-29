@@ -147,6 +147,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `reproduce`, `baseline`, `suite`: show a repeated line of the output once, with its count (2026-12-29: Ruby repeated one warning hundreds of times after the results of fluent/fluent-plugin-prometheus, and `gauntlet.md` got 12 copies of it instead of the test that failed)
 - [x] `policy`: read the repo's agent skills about PRs, and catch "never run `gh pr create` without explicit approval" (2026-12-29: aws-powertools/powertools-lambda-typescript came out with no AI restriction, and its create-pr skill wants a person to approve every draft)
 - [x] `baseline`: stop when the shell could not run the command (2026-12-29: the `|` of an unquoted test filter became a pipe, no test ran, and fluent/fluentd's `gauntlet.md` said the failures were pre-existing)
+- [x] `baseline`: run `go test` in the clone with `-overlay` when the branch changed only .go files (2026-12-29: the worktree has another path, so Go compiled all of stackshy/cloudemu again, over 15 minutes for four tests)
 
 ## Tests
 
