@@ -2403,7 +2403,7 @@ POLICY_FILES = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING
                 ".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template.md", "PULL_REQUEST_TEMPLATE.md",
                 "CODE_OF_CONDUCT.md", ".github/CODE_OF_CONDUCT.md", "README.md"]
 ORG_POLICY_FILES = ["CONTRIBUTING.md", "AI_POLICY.md", "AGENTS.md", "PULL_REQUEST_TEMPLATE.md", "CODE_OF_CONDUCT.md"]
-_BAN = r"(not (be )?(allowed|accepted|permitted)|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
+_BAN = r"(not (be )?(allowed|accepted|permitted)|\bno\b.{0,40}\b(allowed|accepted|permitted)\b|prohibit|forbid|ban(ned)?\b|do not|don'?t|must not|may not|never|reject|will be closed|not welcome|refuse)"
 # "AI" as a word, but not the .ai of a domain or mail address ("wss://api.vuilabs.ai/v1" in a README
 # row about the product's API read as an AI ban on 2026-12-22)
 _AI = r"\b((?<![\w-]\.)AI\b|A\.I\.|LLMs?\b|large language models?|ChatGPT|Copilot|Claude\b(?!(\.local)?\.md)|generative|machine[- ]generated|vibe[- ]cod)"
@@ -2420,7 +2420,10 @@ _ATTRIB = r"\b(attribut\w*|mention\w*|credit\w*|signatures?|generated[- ]with|fo
 _TOOL = r"\b(agents?|assistants?|the tool( used)?)\b"
 POLICY_RULES = [
     # checked first: a line that trips it is not also reported as a plain ai-restriction
-    ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}", re.I)),
+    ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}|"
+                                    # "All code should be reviewed by a human before being submitted as a PR"
+                                    r"(must|should|has to) be (read|reviewed|checked) by (a |an )?(human|person)\b.{0,20}"
+                                    r"\bbefore\b.{0,20}\b(submit|submission|open)", re.I)),
     ("ai-restriction", re.compile(rf"(?=.*({_AI}|{_AGENT_CONTRIB})).*{_BAN}", re.I)),
     ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by", re.I)),
     # naming the tool in commits or PRs ("Never mention Claude or any agent in commits", "Don't commit AI
@@ -2430,7 +2433,8 @@ POLICY_RULES = [
     ("llm-canary", re.compile(r"\bif you(?:'re| are) (?:an? )?(?:LLM|AI|language model|agent|bot)s?\b", re.I)),
     # descriptions and replies must come from the person, which a scheduled run can't do
     ("human-voice", re.compile(r"in (your|their) own (voice|words)|AI (tools? )?(must|may|should) not write|"
-                               r"(must|should) be written by (you|a human|a person)|never let an? (agent|AI)\b", re.I)),
+                               r"(must|should) be written by (you|a human|a person)|never let an? (agent|AI)\b|"
+                               r"\bno (AI|LLM)\b.{0,40}\b(allowed|accepted|permitted) in\b.{0,40}\b(descriptions?|comments?)\b", re.I)),
     ("claim-first", re.compile(r"(comment|ask|claim|wait).{0,60}\b(before|until)\b.{0,40}(start|work|assign|open)|"
                                r"(^|\s)/(take|claim)\b|get (it )?assigned (first|before)", re.I)),
     ("cla", re.compile(r"\bCLA\b|contributor license agreement", re.I)),

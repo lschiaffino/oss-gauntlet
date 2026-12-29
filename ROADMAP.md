@@ -141,6 +141,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `<command> --help`: print only that command's lines and run nothing (2026-12-28: `ack --help` looked for an entry called `--help`, and `sync --help` or `cleanup --help` would have run the command)
 - [x] `sync`: say when someone else pushed to a PR's branch or rebased it (2026-12-28: the maintainer of gopherium/gophenberg#851 did both, and only their comment said so)
 - [x] every command: save the ledger in one step and keep what another command saved meanwhile (2026-12-29: `today` crashed on half a `ledger.json` that `ack` was writing, and a long `sync` would have dropped the ack)
+- [x] `policy`: catch "No AI-generated content is allowed in PR descriptions" and "reviewed by a human before being submitted" (2026-12-29: jfecher/ante's LLM policy came out as one line about very large PRs, and only reading the file showed the rest)
 
 ## Tests
 

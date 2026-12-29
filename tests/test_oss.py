@@ -3112,6 +3112,18 @@ class Policy(OssTest):
             self.assertIn(f"human-voice          CONTRIBUTING.md:{no}", out)
         self.assertIn("the repo screens out AI-written PRs", out)
 
+    def test_flags_a_ban_that_starts_with_no_and_a_human_review_before_the_pr(self):
+        # jfecher/ante, 2026-12-29: only the line about "thousands of lines" was reported
+        out = self.run_policy({"CONTRIBUTING.md": "## LLM Policy\n"
+                                                  "- No AI-generated content is allowed in: PR descriptions, comments, or documentation.\n"
+                                                  "- All code should be reviewed by a human before being submitted as a PR.\n"}).stdout
+        self.assertIn("human-voice          CONTRIBUTING.md:2", out)
+        self.assertIn("no-autonomous-ai     CONTRIBUTING.md:3", out)
+        self.assertIn("oss blocklist add o/r", out)
+        out = self.run_policy({"CONTRIBUTING.md": "Every PR is reviewed by a person before it is merged.\n"
+                                                  "No new dependencies are allowed.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
     def test_reads_workflows_only_for_actions_that_auto_close_ai_prs(self):
         out = self.run_policy({}, workflows={
             "anti-slop.yml": "jobs:\n  a:\n    steps:\n      - uses: peakoss/anti-slop@v0.4.0\n",
