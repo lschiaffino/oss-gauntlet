@@ -145,6 +145,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `suite`: name an encoder that ffmpeg lacks as setup (2026-12-29: fournarin/claymation's WebP test failed for it, and the only hint blamed a busy machine)
 - [x] `cleanup`: keep a fork that holds the pictures of a PR (2026-12-29: `sync` deleted it minutes after fournarin/claymation#170 was merged, and the picture in the PR broke)
 - [x] `reproduce`, `baseline`, `suite`: show a repeated line of the output once, with its count (2026-12-29: Ruby repeated one warning hundreds of times after the results of fluent/fluent-plugin-prometheus, and `gauntlet.md` got 12 copies of it instead of the test that failed)
+- [x] `policy`: read the repo's agent skills about PRs, and catch "never run `gh pr create` without explicit approval" (2026-12-29: aws-powertools/powertools-lambda-typescript came out with no AI restriction, and its create-pr skill wants a person to approve every draft)
 
 ## Tests
 

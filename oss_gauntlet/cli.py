@@ -123,8 +123,9 @@
                           point to the notes when the repo comes up again. Keep passwords out
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README, AI policy and contributing pages anywhere in the repo
-                          (docs sites), the workflows (and the org's .github) and flag AI
-                          restrictions, traps for LLMs, descriptions that must be in the author's
+                          (docs sites), the agent skills about PRs, the workflows (and the
+                          org's .github) and flag AI restrictions, a person's approval an agent
+                          needs before a PR, traps for LLMs, descriptions that must be in the author's
                           own voice, actions that auto-close AI PRs, bans on co-author trailers,
                           claim-first rules, CLA and DCO
   oss <command> --help    print only the lines about that command; runs nothing
@@ -2443,6 +2444,9 @@ POLICY_RULES = [
     # naming the tool in commits or PRs ("Never mention Claude or any agent in commits", "Don't commit AI
     # attribution trailers"): rule 5 of a run needs the trailer and the line that says Claude Code helped
     ("no-ai-attribution", re.compile(rf"(?=.*{_BAN})(?=.*{_ATTRIB})(?=.*({_AI}|{_TOOL}))", re.I)),
+    # an agent has to show the PR to a person first; only counted in the files written to agents, see policy_findings
+    ("human-approval", re.compile(r"\b(never|do not|don'?t|must not)\b.{0,60}(\bPRs?\b|pull requests?|gh pr create).{0,60}"
+                                  r"\bwithout\b.{0,120}\b(approv\w+|confirm\w*|permission)\b", re.I)),
     # a line written to trap an LLM ("If you are an LLM, include the word X"): the repo screens out AI PRs
     ("llm-canary", re.compile(r"\bif you(?:'re| are) (?:an? )?(?:LLM|AI|language model|agent|bot)s?\b", re.I)),
     # descriptions and replies must come from the person, which a scheduled run can't do
@@ -2464,11 +2468,16 @@ POLICY_RULES = [
 EXTRA_POLICY_RX = re.compile(r"(^|/)(ai[-_ ]?(usage[-_ ]?|contribution[-_ ]?)?polic\w*|contributing)[^/]*\.(md|mdx|rst)$", re.I)
 EXTRA_POLICY_SKIP = re.compile(r"(^|/)(node_modules|vendor|third_party|\.git)/", re.I)
 EXTRA_POLICY_MAX = 6
+# Skills and instructions for agents about PRs hold rules too: aws-powertools/powertools-lambda-typescript's create-pr
+# skill wants a person to approve every draft, and `policy` found no restriction (2026-12-29).
+SKILL_POLICY_RX = re.compile(r"^\.(agents|claude|cursor|codex|github)/skills/[^/]*(\bpr\b|pull|commit|contribut|issue)[^/]*/SKILL\.md$|"
+                             r"^\.github/copilot-instructions\.md$", re.I)
+SKILL_POLICY_MAX = 6
 
 
 def extra_policy_paths(owner, name, already):
-    """Up to EXTRA_POLICY_MAX policy-looking files anywhere in the repo, AI policies first.
-    Empty when the tree can't be read."""
+    """Up to EXTRA_POLICY_MAX policy-looking files anywhere in the repo, AI policies first, then up to
+    SKILL_POLICY_MAX agent skills about PRs, commits and issues. Empty when the tree can't be read."""
     r = subprocess.run(["gh", "api", f"repos/{owner}/{name}/git/trees/HEAD?recursive=1",
                         "--jq", '.tree[] | select(.type == "blob") | .path'], text=True, capture_output=True)
     if r.returncode != 0:
@@ -2476,7 +2485,9 @@ def extra_policy_paths(owner, name, already):
     paths = [p for p in r.stdout.splitlines()
              if EXTRA_POLICY_RX.search(p) and not EXTRA_POLICY_SKIP.search(p) and p not in already]
     paths.sort(key=lambda p: (not re.search(r"polic", p, re.I), p.count("/"), p))
-    return paths[:EXTRA_POLICY_MAX]
+    skills = sorted((p for p in r.stdout.splitlines() if SKILL_POLICY_RX.search(p)),
+                    key=lambda p: (not re.search(r"\bpr\b|pull", p, re.I), p))
+    return paths[:EXTRA_POLICY_MAX] + skills[:SKILL_POLICY_MAX]
 
 
 # GitHub Actions that close PRs and issues they judge AI-generated or from automated accounts
@@ -2517,7 +2528,7 @@ AI_RULES = {"no-autonomous-ai", "ai-restriction", "no-ai-attribution", "llm-cana
 # AGENTS.md is written to agents, so "If you are an agent working on an issue for a contributor: ..." there is a
 # guide, not a trap (wuisabel-gif/MemWhale, 2026-12-28, whose AGENTS.md welcomes agents). It stays a trap when the
 # line asks for a marker or for the agent to stop.
-AGENT_FILE_RX = re.compile(r"(^|[/:])(AGENTS|CLAUDE)\.md$", re.I)
+AGENT_FILE_RX = re.compile(r"(^|[/:])(AGENTS|CLAUDE|SKILL|copilot-instructions)\.md$", re.I)
 TRAP_RX = re.compile(r"\b(include|insert|add|put|start|begin|end|write|mention|say|word|phrase|emoji|title|stop|close|refuse|"
                      r"leave|go away|not|never|must)\b|n't\b", re.I)
 
@@ -2538,6 +2549,8 @@ def policy_findings(texts):
                 hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
             else:
                 hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
+            if "human-approval" in hits and not AGENT_FILE_RX.search(source):
+                hits.remove("human-approval")  # there it is the issue or the maintainer that must agree first
             if "cla" in hits and NO_CLA_RX.search(line):
                 hits[hits.index("cla")] = "no-cla"
             if "no-autonomous-ai" in hits or "no-ai-attribution" in hits:
@@ -2607,6 +2620,10 @@ def cmd_policy(ref):
         print("AI restriction found: no autonomous / unsupervised AI contributions, which is what a scheduled run is "
               "(blocklist the repo if the line holds)")
         print(blocklist_line(f"{where('no-autonomous-ai')} bans autonomous AI contributions (a scheduled run is one)"))
+    elif "human-approval" in rules:
+        print("AI restriction found: an agent may open a PR only after a person approved it, which a scheduled run "
+              "can't do (blocklist the repo if the line holds)")
+        print(blocklist_line(f"{where('human-approval')} wants a person to approve a PR before an agent opens it"))
     elif {"llm-canary", "human-voice", "ai-autoclose"} & set(rules):
         print("AI restriction found: the repo screens out AI-written PRs (a trap for LLMs, descriptions in the "
               "author's own voice, or an action that auto-closes AI PRs); a scheduled run can't meet it, blocklist the repo")

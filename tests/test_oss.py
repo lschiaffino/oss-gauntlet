@@ -3190,6 +3190,25 @@ class Policy(OssTest):
         asked = [c for c in self.gh_calls() if "query { extra:" in c][0]
         self.assertNotIn('"HEAD:CONTRIBUTING.md"', asked)
 
+    def test_reads_the_skills_that_tell_agents_how_to_open_a_pr(self):
+        # aws-powertools/powertools-lambda-typescript, 2026-12-29: "no AI restriction found"
+        rule = ("**CRITICAL: NEVER run `gh pr create` without showing the user the full draft (title + body) first and "
+                "getting their explicit approval.**\n")
+        tree = "\n".join([".agents/skills/create-pr/SKILL.md", ".agents/skills/print-report/SKILL.md",
+                          "src/skills/create-pr/SKILL.md"]) + "\n"
+        extra = json.dumps({"data": {"extra": {"f0": {"text": rule}}}})
+        self.rules([["api repos/o/r/git/trees/HEAD?recursive=1", tree, 0],
+                    ["api graphql -f query=query { extra:", extra, 0],
+                    ["api graphql", policy_answer({"CONTRIBUTING.md": "Run the tests.\n"}), 0]])
+        out = self.oss("policy", "o/r").stdout
+        self.assertIn("read CONTRIBUTING.md, .agents/skills/create-pr/SKILL.md\n", out)
+        self.assertIn("human-approval       .agents/skills/create-pr/SKILL.md:1", out)
+        self.assertIn("an agent may open a PR only after a person approved it", out)
+        self.assertIn("oss blocklist add o/r", out)
+        # in a guide for people it is about the issue, not about who sends the PR
+        out = self.run_policy({"CONTRIBUTING.md": "Do not open a PR without approval of the issue by a maintainer.\n"}).stdout
+        self.assertNotIn("human-approval", out)
+
     def test_a_tree_that_cannot_be_read_still_gives_an_answer(self):
         out = self.run_policy({"CONTRIBUTING.md": "Run the tests.\n"}).stdout
         self.assertIn("no AI restriction found", out)
