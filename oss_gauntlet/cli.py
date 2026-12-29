@@ -56,7 +56,7 @@
                           stop the suite as soon as someone else opens a PR or claims the issue
                           (exit 3; no recheck for a follow-up of a PR of ours). Appends the command, exit code and output tail to gauntlet.md
                           and exits with the suite's code. A failure that comes from the machine
-                          (Playwright's browsers not installed, tsc errors next to a dist/ older than
+                          (Playwright's browsers not installed, an encoder ffmpeg lacks, tsc errors next to a dist/ older than
                           its src/ in a package the diff doesn't touch) is named with its fix, and a
                           failure on a busy machine says how high the load went
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
@@ -3385,12 +3385,16 @@ SETUP_FAILURES = (
     # 2026-12-25: neomjs/neo's component tests failed on a missing headless Chromium, not on the change
     (re.compile(r"browserType\.launch: Executable doesn't exist"),
      "Playwright's browsers are not installed: run `npx playwright install` in the clone and rerun"),
+    # 2026-12-29: one of fournarin/claymation's tests writes a WebP, and the only hint blamed the load
+    (re.compile(r"Unknown encoder '([\w-]+)'"),
+     "this machine's ffmpeg has no {} encoder: check with `oss baseline` that the test fails on the base too"),
 )
 
 
 def setup_hints(out):
     """Failures that come from the machine, not the change, with the fix."""
-    return [hint for pattern, hint in SETUP_FAILURES if pattern.search(out)]
+    found = [(hint, pattern.search(out)) for pattern, hint in SETUP_FAILURES]
+    return [hint.format(*m.groups()) for hint, m in found if m]
 
 
 # tsc prints "a/b.ts(3,5): error TS2305" (plain) or "a/b.ts:3:5 - error TS2305" (pretty)

@@ -1183,6 +1183,13 @@ class Suite(OssTest):
         r = self.oss("suite", "a", "--", "echo '3 passed'")
         self.assertNotIn("setup, not the change", r.stdout)
 
+    def test_an_encoder_ffmpeg_lacks_is_named_as_setup(self):
+        self.answer(issue_detail())
+        r = self.oss("suite", "a", "--", "echo \"[vost#0:0 @ 0x8b5] Unknown encoder 'libwebp_anim'\"; exit 1", ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("probably setup, not the change: this machine's ffmpeg has no libwebp_anim encoder", r.stdout)
+        self.assertIn("has no libwebp_anim encoder: check with `oss baseline`", self.read(self.gauntlet))
+
     def monorepo(self, touch="packages/app/src/new.ts", dist_age=100):
         """packages/lib with a dist/ dist_age seconds older than its src/, and a branch that adds `touch`."""
         clone = os.path.join(self.home, "work", "r")
