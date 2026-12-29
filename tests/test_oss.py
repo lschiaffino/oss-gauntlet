@@ -3357,16 +3357,17 @@ class Policy(OssTest):
         files = {"CONTRIBUTING.md": "No CLA and no copyright waiver. The project is MIT.\n"
                                     "No CLA is required. Sign off every commit with `git commit -s`.\n"
                                     "You don't need to sign a CLA.\nThis project does not require a CLA.\n"
-                                    "Contributions are accepted without a CLA.\n"}
+                                    "Contributions are accepted without a CLA.\n"
+                                    "instead of a contributor license agreement. It is a short statement that\n"}
         out = self.run_policy(files).stdout
-        for no in range(1, 6):
+        for no in range(1, 7):
             self.assertIn(f"no-cla               CONTRIBUTING.md:{no}", out)
         self.assertNotIn("mark the package needs_cla", out)
         self.assertIn("CLA: the files say none is needed", out)
         # a real CLA line next to a denial still wins
         files["CONTRIBUTING.md"] += "You must sign our CLA before we merge.\n"
         out = self.run_policy(files).stdout
-        self.assertIn("cla                  CONTRIBUTING.md:6", out)
+        self.assertIn("cla                  CONTRIBUTING.md:7", out)
         self.assertIn("CLA: not in cla_signed, mark the package needs_cla", out)
 
     def test_the_apache_license_header_does_not_ask_for_a_cla(self):

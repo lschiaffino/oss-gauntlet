@@ -2504,10 +2504,10 @@ def blob_query(owner, name, files, alias, workflows=False):
 
 
 # A line that says no CLA is needed ("No CLA is required", "You don't need to sign a CLA", "accepted without a
-# CLA"). 2026-12-22: lacs-project/sysknife's "No CLA is required" made `policy` ask to mark the package needs_cla.
+# CLA", "DCO instead of a CLA" in corvus-gateway/corvus on 2026-12-29). 2026-12-22: lacs-project/sysknife's "No CLA is required" made `policy` ask to mark the package needs_cla.
 NO_CLA_RX = re.compile(r"\bno\s+(CLA|contributor license agreement)\b|"
                        r"(\bnot|n't|\bnever|\bnor)\s+(\w+\s+){0,3}(a\s+|any\s+|our\s+|the\s+)?(CLA|contributor license agreement)\b|"
-                       r"\bwithout\s+(a\s+|any\s+)?(CLA|contributor license agreement)\b|"
+                       r"\b(without|instead\s+of)\s+(a\s+|any\s+)?(CLA|contributor license agreement)\b|"
                        r"\b(CLA|contributor license agreement)\s+(is|are)\s+(not|n't)\b", re.I)
 
 

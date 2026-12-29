@@ -148,6 +148,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: read the repo's agent skills about PRs, and catch "never run `gh pr create` without explicit approval" (2026-12-29: aws-powertools/powertools-lambda-typescript came out with no AI restriction, and its create-pr skill wants a person to approve every draft)
 - [x] `baseline`: stop when the shell could not run the command (2026-12-29: the `|` of an unquoted test filter became a pipe, no test ran, and fluent/fluentd's `gauntlet.md` said the failures were pre-existing)
 - [x] `baseline`: run `go test` in the clone with `-overlay` when the branch changed only .go files (2026-12-29: the worktree has another path, so Go compiled all of stackshy/cloudemu again, over 15 minutes for four tests)
+- [x] `policy`: "DCO instead of a contributor license agreement" asks for no CLA (2026-12-29: corvus-gateway/corvus would have stayed `needs-cla`, waiting for a signature nobody asks for)
 
 ## Tests
 
