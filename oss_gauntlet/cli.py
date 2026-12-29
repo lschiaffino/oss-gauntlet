@@ -3331,6 +3331,11 @@ def cmd_baseline(args):
             failed, code, out = 0, 0, ""
             for _ in range(runs):
                 rc, o = run_test(c, tree)
+                if rc in (126, 127):
+                    # The shell's codes for "can't run it" and "command not found". 2026-12-29: the | of an unquoted
+                    # test filter became a pipe, no test ran, and fluent/fluentd's gauntlet.md said "pre-existing".
+                    sys.exit(f"the command did not run (exit {rc}), so nothing was compared or written: {tail(o, 3)}\n"
+                             "quote what the shell reads in a test name, such as | or *")
                 if rc != 0:
                     failed, code, out = failed + 1, rc, o
             results.append((t, code, out, failed))

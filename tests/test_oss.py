@@ -1008,6 +1008,15 @@ class Baseline(OssTest):
         self.assertIn("open bad \ufffd utf-8", self.read(self.gauntlet))
         self.assertEqual(self.worktrees(), 1)
 
+    def test_a_command_the_shell_cannot_run_is_not_a_failure_on_the_base(self):
+        # fluent/fluentd, 2026-12-29: -n /a|b/ without quotes, exit 127, "fails on the base too"
+        r = self.oss("baseline", "a", "-n /one|two/", "--", "echo {}", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the command did not run (exit 127), so nothing was compared or written", r.stderr)
+        self.assertNotIn("fails on the base too", r.stdout)
+        self.assertFalse(os.path.exists(self.gauntlet) and "Baseline" in self.read(self.gauntlet))
+        self.assertEqual(self.worktrees(), 1)
+
     def test_all_pre_existing_exits_0_and_runs_on_the_base_not_the_branch(self):
         r = self.oss("baseline", "a", "y", "--", "python3 -c 'import lib; lib.{}'")
         self.assertIn("1 of 1 not caused by the branch", r.stdout)
