@@ -1853,6 +1853,22 @@ class Cleanup(OssTest):
                     ["pr list -R o/r", "1\n", 0]])
         self.assertIn("PRs still open", self.oss("cleanup").stdout)
 
+    def test_keeps_a_fork_that_holds_the_pictures_of_a_merged_pr(self):
+        # fournarin/claymation#170, 2026-12-29: merged in half an hour, and the next sync broke its picture
+        d = os.path.join(self.home, "contributions", "a")
+        os.makedirs(d)
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("![x](https://raw.githubusercontent.com/me/r/abc/x.png)\n")
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "pr_url": "A", "dir": "contributions/a"}])
+        rules = [["api repos/o/r/forks", "me/r\n", 0], ["api repos/me/r", "true\to/r\n", 0],
+                 ["pr list -R o/r", "0\n", 0], ["repo delete me/r --yes", "", 0]]
+        self.rules(rules)
+        self.oss("cleanup")
+        self.assertNotIn("repo delete me/r --yes", self.gh_calls())
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("![x](https://raw.githubusercontent.com/o/r/main/x.png)\n")  # not on our fork
+        self.assertIn("deleted fork me/r", self.oss("cleanup").stdout)
+
     def test_stops_and_names_the_missing_scope(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "merged", "pr_url": "A"},
                            {"id": "b", "type": "pr", "repo": "o/s", "status": "merged", "pr_url": "B"}])

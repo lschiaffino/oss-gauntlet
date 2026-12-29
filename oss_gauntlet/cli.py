@@ -67,7 +67,8 @@
                           (ex. a comment that asks for no change, a known red check): sync stops
                           flagging those comments and checks, shows the note instead, and flags
                           again on anything newer
-  oss cleanup             delete forks of repos where nothing of ours is still open
+  oss cleanup             delete forks of repos where nothing of ours is still open, except the
+                          ones that hold the pictures of a PR
   oss cleanup --builds [--yes]
                           list cargo's target/ directories in the clones with nothing of ours in flight,
                           with their size; --yes deletes them. Never one git tracks, one cargo did not
@@ -1503,11 +1504,22 @@ def cmd_sync(led):
     save(led)
 
 
+def hosts_images(fork, entries):
+    """Whether the body of one of these PRs links pictures that upload_images put on the fork."""
+    for e in entries:
+        path = os.path.join(HOME, e.get("dir") or "", "pr.md")
+        if e.get("dir") and os.path.isfile(path):
+            with open(path) as f:
+                if f"https://raw.githubusercontent.com/{fork}/".lower() in f.read().lower():
+                    return True
+    return False
+
+
 def cmd_cleanup(led):
     """Delete a fork once nothing of ours is still in flight in its repo.
 
     Only when every ledger entry for the repo is finished, the fork really is a fork of
-    that repo, and no PR by the shipping user is still open upstream.
+    that repo, no PR by the shipping user is still open upstream, and no PR shows pictures from it.
     """
     repos = sorted({e["repo"] for e in led["entries"] if e.get("pr_url")})
     for repo in repos:
@@ -1519,6 +1531,8 @@ def cmd_cleanup(led):
         if not fork:
             for e in shipped:
                 e["fork_deleted"] = True
+            continue
+        if hosts_images(fork, shipped):  # deleting it breaks them, in the merged PR too
             continue
         info = subprocess.run(["gh", "api", f"repos/{fork}", "--jq", "[.fork, .parent.full_name] | @tsv"],
                               text=True, capture_output=True).stdout.strip().split("\t")
