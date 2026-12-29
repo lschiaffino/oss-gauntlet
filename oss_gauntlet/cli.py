@@ -17,7 +17,8 @@
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
                           and conflicts with the base branch, naming the files, and showing who
-                          approved and the labels a person added since our last push), then clean up forks
+                          approved, the labels a person added since our last push and a PR branch
+                          someone else pushed to or rebased), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
@@ -1303,6 +1304,27 @@ def conflict_detail(e, base):
     return out
 
 
+def branch_moved(e, pr):
+    """"SirLouen rebased it and pushed 4 commit(s)" when someone else moved the PR's branch past the clone, else "".
+    On 2026-12-28 the maintainer of gopherium/gophenberg#851 did, and only their comment said so. Compares what
+    `gh pr view` answered with the clone's branch, so it fetches nothing."""
+    clone, head, commits = os.path.join(HOME, e.get("clone") or ""), pr.get("headRefOid"), pr.get("commits") or []
+    if not e.get("clone") or not e.get("branch") or not head or not os.path.isdir(clone):
+        return ""
+    r = subprocess.run(["git", "rev-list", f"refs/heads/{e['branch']}", "--"], cwd=clone, text=True, capture_output=True)
+    ours = r.stdout.split()
+    if r.returncode != 0 or not ours or head in ours:
+        return ""  # also when the clone is ahead: a follow-up that isn't pushed yet
+    # the first author of a commit wrote it, the rest are co-authors
+    who = [((c.get("authors") or [{}])[0].get("login") or (c.get("authors") or [{}])[0].get("name") or "?")
+           for c in commits if c.get("oid") not in ours]
+    others = [w for w in who if w != me()]
+    rebased = bool(commits) and ours[0] not in [c.get("oid") for c in commits]
+    if not others:
+        return "rebased outside the clone" if rebased else "has commits the clone doesn't"
+    return ", ".join(sorted(set(others))) + (" rebased it and" if rebased else "") + f" pushed {len(others)} commit(s)"
+
+
 def settled_mergeable(url, answer):
     """Whether a PR merges cleanly. GitHub works it out only when someone asks and answers UNKNOWN meanwhile, so
     ask again, twice at most. On 2026-12-26 OpenGigantic/hachi#981 conflicted and only a second sync said so."""
@@ -1329,11 +1351,12 @@ def approvers(reviews):
 def sync_pr(e):
     """Refresh a shipped PR's ledger entry from GitHub and return its line for the report."""
     r = subprocess.run(["gh", "pr", "view", e["pr_url"], "--json",
-                        "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable,labels"],
+                        "state,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,baseRefName,mergeable,labels,headRefOid,commits"],
                        text=True, capture_output=True)
     if r.returncode != 0:
         return f"could not read {e['pr_url']}"
     pr = json.loads(r.stdout)
+    moved = ""
     mark_bots(e["pr_url"], pr["comments"] + pr["reviews"])
     e["complaints"] = complaints(pr["comments"] + pr["reviews"])
     if not e["complaints"]:
@@ -1396,6 +1419,7 @@ def sync_pr(e):
             why.append(f"superseded by {other}, but {asked} (do what it asks before closing ours)" if asked
                        else f"superseded by {other} (the issue is closed: close ours or ask)")
         e["followup_reasons"] = why
+        moved = branch_moved(e, pr)
     e["synced_at"] = now()
     flag = ""
     if e.get("needs_followup") and e["status"] == "shipped":
@@ -1413,6 +1437,8 @@ def sync_pr(e):
         flag += f" (approved by {', '.join(e['approved_by'])})"
     if e["status"] == "shipped" and e.get("new_labels"):
         flag += " (labeled by " + "; ".join(e["new_labels"]) + ")"
+    if moved:
+        flag += f" (branch moved: {moved}; take fork/{e['branch']} before working in {e['clone']})"
     return f"{e['status']:10} {e['pr_url']}{flag}"
 
 

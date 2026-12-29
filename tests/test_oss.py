@@ -1403,6 +1403,33 @@ class Sync(OssTest):
         self.rules([[again, "HTTP 502", 1], first])
         self.assertNotIn("needs follow-up", self.oss("sync").stdout)
 
+    def test_sync_says_when_someone_else_moved_the_branch(self):
+        # 2026-12-28: gopherium/gophenberg#851 was rebased by its maintainer, with commits of their own on top
+        clone = os.path.join(self.home, "work", "r")
+        os.makedirs(os.path.dirname(clone))
+        make_checkout(clone, "fix/1")
+        base, tip = subprocess.check_output(["git", "rev-parse", "HEAD~1", "HEAD"], cwd=clone, text=True).split()
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped", "pr_url": "A",
+                            "branch": "fix/1", "clone": "work/r"}])
+        commit = lambda oid, *logins: {"oid": oid, "authors": [{"login": l} for l in logins]}
+
+        def line(head, *commits):
+            view = dict(json.loads(self.pr("OPEN")), headRefOid=head, commits=list(commits))
+            self.rules([["pr view A", json.dumps(view), 0]])
+            return self.oss("sync").stdout.splitlines()[0]
+        take = "; take fork/fix/1 before working in work/r)"
+        self.assertEqual(line(tip, commit(tip, "me", "claude")), "shipped    A")
+        self.assertEqual(line(base, commit(base, "me")), "shipped    A")  # a follow-up not pushed yet
+        self.assertEqual(line("c2", commit(tip, "me"), commit("c1", "boss"), commit("c2", "boss", "me")),
+                         "shipped    A (branch moved: boss pushed 2 commit(s)" + take)
+        self.assertEqual(line("c2", commit("c1", "me", "claude"), commit("c2", "boss")),
+                         "shipped    A (branch moved: boss rebased it and pushed 1 commit(s)" + take)
+        self.assertEqual(line("c1", commit("c1", "me", "claude")),
+                         "shipped    A (branch moved: rebased outside the clone" + take)
+        self.assertFalse(self.ledger()["entries"][0]["needs_followup"])  # nothing to answer by itself
+        git("branch", "-m", "other", cwd=clone)  # no such branch in the clone: can't tell
+        self.assertEqual(line("c1", commit("c1", "boss")), "shipped    A")
+
     def test_sync_names_the_conflicting_files(self):
         clone = os.path.join(self.home, "work", "r")
         os.makedirs(os.path.dirname(clone))

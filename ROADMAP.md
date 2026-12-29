@@ -139,6 +139,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: show the note of an ack next to its PR (2026-12-28: taiga-family/taiga-ui#15639's red check and the bot findings on gopherium/gophenberg#851 were read again by hand, though earlier runs had acked both)
 - [x] `status`: count the finished entries instead of listing them, `--all` lists them (2026-12-28: 78 finished entries hid the 9 open PRs, and the output was cut in the middle)
 - [x] `<command> --help`: print only that command's lines and run nothing (2026-12-28: `ack --help` looked for an entry called `--help`, and `sync --help` or `cleanup --help` would have run the command)
+- [x] `sync`: say when someone else pushed to a PR's branch or rebased it (2026-12-28: the maintainer of gopherium/gophenberg#851 did both, and only their comment said so)
 
 ## Tests
 
