@@ -152,6 +152,8 @@ Environment:
   OSS_SUITE_LOAD  load average per core above which a failed `suite` says the machine was busy. Default: 1.5.
 """
 import base64
+import copy
+import fcntl
 import json
 import os
 import re
@@ -212,17 +214,65 @@ def me(check=True):
     return _me
 
 
-def load():
+_loaded = {"entries": []}  # the ledger as this process last read or wrote it
+
+
+def read_ledger():
     if not os.path.exists(LEDGER):
         return {"entries": []}
     with open(LEDGER) as f:
         return json.load(f)
 
 
+def load():
+    global _loaded
+    led = read_ledger()
+    _loaded = copy.deepcopy(led)
+    return led
+
+
+def merge_ledger(led, base, disk):
+    """Bring into led, in place, what another command wrote to disk since base was read. A field both
+    changed keeps led's value: this command looked at it last."""
+    before = {e["id"]: e for e in base["entries"]}
+    ours = {e["id"]: e for e in led["entries"]}
+    for theirs in disk["entries"]:
+        old = before.get(theirs["id"], {})
+        e = ours.get(theirs["id"])
+        if e is None:
+            if not old:  # added meanwhile; one we had and dropped stays dropped
+                led["entries"].append(theirs)
+            continue
+        for k in {*old, *theirs}:
+            if theirs.get(k) != old.get(k) and e.get(k) == old.get(k):
+                if k in theirs:
+                    e[k] = theirs[k]
+                else:
+                    e.pop(k, None)
+
+
 def save(led):
-    with open(LEDGER, "w") as f:
-        json.dump(led, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    """Write the ledger in one step, keeping what other commands saved while this one ran."""
+    global _loaded
+    home = os.open(os.path.dirname(LEDGER), os.O_RDONLY)
+    try:
+        fcntl.flock(home, fcntl.LOCK_EX)  # one save at a time; closing the directory releases it
+        disk = read_ledger()
+        if disk != _loaded:
+            merge_ledger(led, _loaded, disk)
+        path = os.path.realpath(LEDGER)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(led, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            os.replace(tmp, path)  # a reader sees the old ledger or the new one, never half of it
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        _loaded = copy.deepcopy(led)
+    finally:
+        os.close(home)
 
 
 def find(led, cid):

@@ -156,6 +156,67 @@ class OssTest(unittest.TestCase):
         return os.path.join(d, "meta.json")
 
 
+class Ledger(OssTest):
+    """Two commands at once: each one's save keeps the other's, and a reader never sees half a file."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = os.path.join(self.home, "ledger.json")
+        for p in (mock.patch.object(cli, "LEDGER", self.path), mock.patch.object(cli, "_loaded", {"entries": []})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def write(self, *entries):
+        with open(self.path, "w") as f:
+            json.dump({"entries": list(entries)}, f)
+
+    def read(self):
+        with open(self.path) as f:
+            return json.load(f)["entries"]
+
+    def test_save_keeps_what_another_command_wrote(self):
+        self.write({"id": "a", "status": "shipped", "flag": "x"}, {"id": "b", "status": "ready"})
+        led = cli.load()
+        a = led["entries"][0]
+        a["status"] = "merged"
+        self.write({"id": "a", "status": "shipped", "note": "read"}, {"id": "b", "status": "skipped"}, {"id": "c"})
+        cli.save(led)
+        self.assertEqual(self.read(), [{"id": "a", "status": "merged", "note": "read"},
+                                       {"id": "b", "status": "skipped"}, {"id": "c"}])
+        self.assertIs(led["entries"][0], a)  # callers hold the entry and save again
+        a["status"] = "closed"
+        cli.save(led)
+        self.assertEqual(self.read()[0]["status"], "closed")
+
+    def test_our_change_wins_on_the_same_field_and_a_removed_entry_stays_removed(self):
+        self.write({"id": "a", "status": "ready"}, {"id": "b"})
+        led = cli.load()
+        led["entries"][0]["status"] = "shipped"
+        del led["entries"][1]
+        self.write({"id": "a", "status": "skipped"}, {"id": "b"}, {"id": "c"})
+        cli.save(led)
+        self.assertEqual(self.read(), [{"id": "a", "status": "shipped"}, {"id": "c"}])
+
+    def test_a_failed_save_leaves_the_ledger_whole(self):
+        self.write({"id": "a"})
+        led = cli.load()
+        led["entries"].append({"id": "b", "bad": object()})
+        with self.assertRaises(TypeError):
+            cli.save(led)
+        self.assertEqual(self.read(), [{"id": "a"}])
+        self.assertEqual([f for f in os.listdir(self.home) if f.endswith(".tmp")], [])
+
+    def test_commands_adding_at_once_are_all_kept(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1])\n"
+                "from oss_gauntlet import cli\n"
+                "for i in range(20):\n"
+                "    led = cli.load(); led['entries'].append({'id': sys.argv[2] + str(i)}); cli.save(led)\n")
+        env = dict(os.environ, OSS_HOME=self.home)
+        procs = [subprocess.Popen([sys.executable, "-c", code, ROOT, n], env=env) for n in "abcd"]
+        self.assertEqual([p.wait() for p in procs], [0] * 4)
+        self.assertEqual(len({e["id"] for e in self.read()}), 80)
+
+
 class AddAndStatus(OssTest):
     def test_add_registers_a_ready_package(self):
         self.oss("add", self.package("a"))

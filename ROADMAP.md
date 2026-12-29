@@ -140,6 +140,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `status`: count the finished entries instead of listing them, `--all` lists them (2026-12-28: 78 finished entries hid the 9 open PRs, and the output was cut in the middle)
 - [x] `<command> --help`: print only that command's lines and run nothing (2026-12-28: `ack --help` looked for an entry called `--help`, and `sync --help` or `cleanup --help` would have run the command)
 - [x] `sync`: say when someone else pushed to a PR's branch or rebased it (2026-12-28: the maintainer of gopherium/gophenberg#851 did both, and only their comment said so)
+- [x] every command: save the ledger in one step and keep what another command saved meanwhile (2026-12-29: `today` crashed on half a `ledger.json` that `ack` was writing, and a long `sync` would have dropped the ack)
 
 ## Tests
 
