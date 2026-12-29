@@ -3116,10 +3116,14 @@ def run_test(cmd, cwd, env=None):
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
+TAIL_WIDTH = 600
+
+
 def tail(text, n=12):
     """The last n lines, a long line that repeats only once, where it came last, with its count. On 2026-12-29
     Ruby printed one deprecation warning hundreds of times after the results of fluent/fluent-plugin-prometheus,
-    and gauntlet.md got 12 copies of it instead of the test that failed."""
+    and gauntlet.md got 12 copies of it instead of the test that failed. A line over TAIL_WIDTH keeps its start and
+    its end: node's assert.match printed all of a 90-line component of corvus-gateway/corvus as one line that day."""
     kept, seen = [], Counter()
     for line in reversed(text.rstrip().splitlines()):
         repeats = len(line) >= 40
@@ -3128,7 +3132,10 @@ def tail(text, n=12):
         elif len(kept) < n:
             kept.append(line)
             seen[line] += repeats
-    return "\n".join(f"{x} [{seen[x]} times]" if seen[x] > 1 else x for x in reversed(kept)) or "(no output)"
+    def cut(x):
+        half = TAIL_WIDTH // 2
+        return x if len(x) <= TAIL_WIDTH else f"{x[:half]} [... {len(x) - 2 * half} characters ...] {x[-half:]}"
+    return "\n".join(f"{cut(x)} [{seen[x]} times]" if seen[x] > 1 else cut(x) for x in reversed(kept)) or "(no output)"
 
 
 def untracked(clone):

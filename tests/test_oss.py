@@ -1008,6 +1008,18 @@ class Baseline(OssTest):
         self.assertIn("open bad \ufffd utf-8", self.read(self.gauntlet))
         self.assertEqual(self.worktrees(), 1)
 
+    def test_a_very_long_line_keeps_its_start_and_its_end(self):
+        # corvus-gateway/corvus, 2026-12-29: assert.match put a whole .tsx file in gauntlet.md, twice, as one line
+        line = "actual: " + "x" * 5000 + " the end"
+        got = cli.tail("before\n" + line + "\n" + "y" * 600)
+        self.assertEqual(got.splitlines()[0], "before")
+        self.assertTrue(got.splitlines()[1].startswith("actual: xxx"))
+        self.assertTrue(got.splitlines()[1].endswith("x the end"))
+        self.assertIn("[... 4416 characters ...]", got)
+        self.assertEqual(got.splitlines()[2], "y" * 600)
+        self.assertIn("characters ...]", cli.tail(line + "\n" + line))
+        self.assertIn("[2 times]", cli.tail(line + "\n" + line))
+
     def test_a_command_the_shell_cannot_run_is_not_a_failure_on_the_base(self):
         # fluent/fluentd, 2026-12-29: -n /a|b/ without quotes, exit 127, "fails on the base too"
         r = self.oss("baseline", "a", "-n /one|two/", "--", "echo {}", ok=False)
