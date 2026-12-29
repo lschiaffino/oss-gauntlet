@@ -3096,8 +3096,18 @@ def run_test(cmd, cwd):
 
 
 def tail(text, n=12):
-    lines = text.rstrip().splitlines()
-    return "\n".join(lines[-n:]) if lines else "(no output)"
+    """The last n lines, a long line that repeats only once, where it came last, with its count. On 2026-12-29
+    Ruby printed one deprecation warning hundreds of times after the results of fluent/fluent-plugin-prometheus,
+    and gauntlet.md got 12 copies of it instead of the test that failed."""
+    kept, seen = [], Counter()
+    for line in reversed(text.rstrip().splitlines()):
+        repeats = len(line) >= 40
+        if repeats and seen[line]:
+            seen[line] += 1
+        elif len(kept) < n:
+            kept.append(line)
+            seen[line] += repeats
+    return "\n".join(f"{x} [{seen[x]} times]" if seen[x] > 1 else x for x in reversed(kept)) or "(no output)"
 
 
 def untracked(clone):

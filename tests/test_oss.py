@@ -1113,6 +1113,16 @@ class Suite(OssTest):
         self.assertIn("open bad \ufffd utf-8", g)
         self.assertIn("Result: exit 1, fail", g)
 
+    def test_a_repeated_warning_does_not_push_the_results_out(self):
+        self.answer(issue_detail())
+        noise = "log.rb:581: warning: literal string will be frozen in the future"
+        r = self.oss("suite", "a", "--", f"echo '68 examples, 1 failure'; for i in $(seq 30); do echo '{noise}'; "
+                     "echo 'chunk.rb:25: warning: literal string will be frozen'; done; exit 1", ok=False)
+        for out in (r.stdout, self.read(self.gauntlet)):
+            self.assertIn("68 examples, 1 failure", out)
+            self.assertIn(f"{noise} [30 times]", out)
+            self.assertNotIn(f"{noise}\n", out)
+
     def test_a_failure_on_a_busy_machine_says_so(self):
         # 2026-12-27: OpenGigantic/hachi's suite failed 3 tests next to two searches and passed them alone
         self.answer(issue_detail())

@@ -144,6 +144,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: catch "No AI-generated content is allowed in PR descriptions" and "reviewed by a human before being submitted" (2026-12-29: jfecher/ante's LLM policy came out as one line about very large PRs, and only reading the file showed the rest)
 - [x] `suite`: name an encoder that ffmpeg lacks as setup (2026-12-29: fournarin/claymation's WebP test failed for it, and the only hint blamed a busy machine)
 - [x] `cleanup`: keep a fork that holds the pictures of a PR (2026-12-29: `sync` deleted it minutes after fournarin/claymation#170 was merged, and the picture in the PR broke)
+- [x] `reproduce`, `baseline`, `suite`: show a repeated line of the output once, with its count (2026-12-29: Ruby repeated one warning hundreds of times after the results of fluent/fluent-plugin-prometheus, and `gauntlet.md` got 12 copies of it instead of the test that failed)
 
 ## Tests
 
