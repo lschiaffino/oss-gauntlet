@@ -3411,6 +3411,30 @@ def dep_dirs(clone):
         r = subprocess.run(["git", "check-ignore", "--"] + extra, cwd=clone, text=True, capture_output=True)
         ignored = set(r.stdout.split())
         found += [d for d in extra if d in ignored]
+    return found + nested_modules(clone)
+
+
+def nested_modules(clone):
+    """The ignored node_modules below the root: on 2026-12-30 fournarin/claymation kept three in
+    skills/claymation/node_modules, the test file could not load in the worktree, and that read as "fails on the base
+    too". One that links to a package of the clone itself (a pnpm workspace) is left out with a warning: the
+    base would run with the branch's code of that package."""
+    r = subprocess.run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+                       cwd=clone, capture_output=True)
+    dirs = [os.fsdecode(d).rstrip("/") for d in r.stdout.split(b"\0") if d.endswith(b"/node_modules/")]
+    root, found = os.path.realpath(clone), []
+    for d in sorted(dirs):
+        top = os.path.join(clone, d)
+        entries = [os.path.join(top, e) for e in os.listdir(top)]
+        entries += [os.path.join(e, x) for e in entries if os.path.basename(e).startswith("@") and os.path.isdir(e)
+                    for x in os.listdir(e)]
+        real = [os.path.realpath(e) for e in entries if os.path.islink(e)]
+        own = [e for e in real if e.startswith(root + os.sep) and "node_modules" not in os.path.relpath(e, root).split(os.sep)]
+        if own:
+            print(f"warning: {d} is not linked in the base's worktree, it points to {os.path.relpath(own[0], root)} of the "
+                  "branch: a test there fails to load, which says nothing about the base", file=sys.stderr)
+        else:
+            found.append(d)
     return found
 
 
@@ -3504,7 +3528,7 @@ def cmd_baseline(args):
                 sys.exit(f"git worktree add failed: {r.stderr.strip()}")
         for d in [] if env else dep_dirs(clone):
             src = os.path.join(clone, d)
-            if not os.path.exists(os.path.join(tree, d)):
+            if not os.path.exists(os.path.join(tree, d)) and os.path.isdir(os.path.dirname(os.path.join(tree, d))):
                 os.symlink(os.path.realpath(src), os.path.join(tree, d))
         for t in tests:
             c = command(t)

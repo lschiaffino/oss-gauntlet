@@ -1074,6 +1074,39 @@ class Baseline(OssTest):
         self.assertIn(".venv-agent/dep.txt: passes alone on the base and on the branch", r.stdout)
         self.assertIn("venv-unignored/dep.txt: fails on the base too", r.stdout)
 
+    def test_node_modules_below_the_root_are_linked_unless_they_point_to_the_branch(self):
+        """2026-12-30: claymation's three lives in skills/claymation/node_modules, and the base could not load it."""
+        def put(path, text="x\n"):
+            path = os.path.join(self.clone, path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.clone, check=True, capture_output=True)
+        branch = subprocess.run(["git", "branch", "--show-current"], cwd=self.clone, text=True, capture_output=True).stdout.strip()
+        git("checkout", "-q", "main")
+        put(".gitignore", "node_modules/\n")
+        for d in ("skill", "app", "lib"):
+            put(f"{d}/package.json", "{}\n")
+        git("add", ".")
+        git("commit", "-qm", "packages")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        git("checkout", "-q", branch)
+        git("rebase", "-q", "main")
+        put("new/package.json", "{}\n")
+        git("add", ".")
+        git("commit", "-qm", "a package the base does not have")
+        for d in ("skill", "app", "new"):
+            put(f"{d}/node_modules/dep/index.js")
+        os.makedirs(os.path.join(self.clone, "app", "node_modules", "@w"))
+        os.symlink("../../../lib", os.path.join(self.clone, "app", "node_modules", "@w", "lib"))
+        r = self.oss("baseline", "a", "skill", "app", "new", "--", "test -f {}/node_modules/dep/index.js", ok=False)
+        self.assertIn("skill: passes alone on the base", r.stdout)
+        self.assertIn("app: fails on the base too", r.stdout)
+        self.assertIn("new: fails on the base too", r.stdout)
+        self.assertIn("warning: app/node_modules is not linked in the base's worktree, it points to lib of the branch", r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.clone, "skill", "node_modules", "dep", "index.js")))
+        self.assertEqual(self.worktrees(), 1)
+
     def test_runs_tells_a_flaky_test_from_one_the_branch_broke(self):
         """2026-12-22: a reader test failed 2 of 8 runs on main; one lucky run read as "the branch broke it"."""
         counter = os.path.join(self.home, "count")
