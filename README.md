@@ -134,7 +134,8 @@ in the last 30 days, in the issue itself or a comment ("happy to send a PR", "I 
 never count.
 
 `oss policy` reads CONTRIBUTING, AI_POLICY, AGENTS.md, CLAUDE.md, the PR template, the code
-of conduct and the README, plus the org defaults in `<owner>/.github`, in one query. It prints
+of conduct and the README, plus the org defaults in `<owner>/.github` and the pages of the repo
+that CONTRIBUTING and AGENTS.md link to. It prints
 every line that looks like a ban on AI or on `Co-Authored-By` trailers, a claim-first rule, a
 CLA or a DCO, with file and line. It is a pointer to what to read, not a verdict.
 

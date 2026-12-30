@@ -3283,6 +3283,27 @@ class Policy(OssTest):
                                                   "No new dependencies are allowed.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_reads_the_pages_contributing_links_to(self):
+        # parthkhxndelwal/whats-rs, 2026-12-30: "Follow the naming rules" links to the ban on naming the AI tool
+        contributing = ("See the [readme](README.md), the [site](https://x.dev/a.md), [setup](docs/setup.md#build) "
+                        "and [outside](../../x.md).\nPRs follow the [naming rules](../docs/naming.md 'names').\n")
+        naming = "Do not name other apps in commits. The same goes for the tools used to write a change.\n"
+        setup = "The agent must not mention Claude to users.\n"
+        linked = json.dumps({"data": {"linked": {"f0": {"text": naming}, "f1": {"text": setup}}}})
+        self.rules([["api graphql -f query=query { linked:", linked, 0],
+                    ["api graphql", policy_answer({".github/CONTRIBUTING.md": contributing}), 0]])
+        out = self.oss("policy", "o/r").stdout
+        asked = [c for c in self.gh_calls() if "query { linked:" in c][0]
+        self.assertLess(asked.index("HEAD:docs/naming.md"), asked.index("HEAD:.github/docs/setup.md"))  # rules first
+        self.assertEqual(asked.count("HEAD:"), 2)
+        self.assertIn("no-ai-attribution    docs/naming.md:1", out)
+        self.assertIn("oss blocklist add o/r", out)
+        self.assertIn("product-mention      .github/docs/setup.md:1", out)  # a page about the product is no policy
+
+    def test_a_tool_to_make_a_release_is_no_ban_on_naming_ai(self):
+        out = self.run_policy({"CONTRIBUTING.md": "Do not rename the tool used to create releases.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
     def test_no_trailers_bans_the_co_author_line_too(self):
         # brekkylab/backlot, 2026-12-30: it came out as "no AI restriction found"
         for line in ("Commit titles are single declarative sentences describing the new state. No trailers.",

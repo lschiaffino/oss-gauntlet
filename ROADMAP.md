@@ -155,6 +155,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: "wait for a maintainer to acknowledge before writing code" is claim-first (2026-12-30: apache/iceberg-go came out with only its DCO line)
 - [x] `suite`: run parts separated by `:::` at the same time and record each one (2026-12-30: the checks and test shards of llmmanorg/llmman and martian56/redcell needed a script of their own, whose output hid the test that failed)
 - [x] `policy`: "No trailers" in the commit rules bans the co-author line (2026-12-30: brekkylab/backlot came out with no AI restriction, and only reading its AGENTS.md showed it)
+- [x] `policy`: read the pages CONTRIBUTING and AGENTS.md link to (2026-12-30: parthkhxndelwal/whats-rs bans naming the AI tool in docs/naming.md, and the repo came out with no AI restriction)
 
 ## Tests
 

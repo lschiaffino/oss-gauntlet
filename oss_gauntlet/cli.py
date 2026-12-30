@@ -127,7 +127,8 @@
                           point to the notes when the repo comes up again. Keep passwords out
   oss policy <o/r>        fetch CONTRIBUTING, AI_POLICY, AGENTS.md, PR template, code of
                           conduct, README, AI policy and contributing pages anywhere in the repo
-                          (docs sites), the agent skills about PRs, the workflows (and the
+                          (docs sites), the pages of the repo CONTRIBUTING and AGENTS.md link
+                          to, the agent skills about PRs, the workflows (and the
                           org's .github) and flag AI restrictions, a person's approval an agent
                           needs before a PR, traps for LLMs, descriptions that must be in the author's
                           own voice, actions that auto-close AI PRs, bans on co-author trailers,
@@ -162,6 +163,7 @@ import copy
 import fcntl
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -2473,7 +2475,10 @@ POLICY_RULES = [
                                        r"\b(no|without( any)?)\s+((git|commit|co-?author|extra)\s+)?trailers?\b", re.I)),
     # naming the tool in commits or PRs ("Never mention Claude or any agent in commits", "Don't commit AI
     # attribution trailers"): rule 5 of a run needs the trailer and the line that says Claude Code helped
-    ("no-ai-attribution", re.compile(rf"(?=.*{_BAN})(?=.*{_ATTRIB})(?=.*({_AI}|{_TOOL}))", re.I)),
+    ("no-ai-attribution", re.compile(rf"(?=.*{_BAN})(?=.*{_ATTRIB})(?=.*({_AI}|{_TOOL}))|"
+                                     # "Do not name other apps in commits. The same goes for the tools used to write
+                                     # a change." in parthkhxndelwal/whats-rs's docs/naming.md, 2026-12-30
+                                     rf"(?=.*{_BAN}.{{0,20}}\b(name|mention|credit)\b).*\btools?\b.{{0,20}}\b(used )?to (write|make|create)\b", re.I)),
     # an agent has to show the PR to a person first; only counted in the files written to agents, see policy_findings
     ("human-approval", re.compile(r"\b(never|do not|don'?t|must not)\b.{0,60}(\bPRs?\b|pull requests?|gh pr create).{0,60}"
                                   r"\bwithout\b.{0,120}\b(approv\w+|confirm\w*|permission)\b", re.I)),
@@ -2565,14 +2570,54 @@ TRAP_RX = re.compile(r"\b(include|insert|add|put|start|begin|end|write|mention|s
                      r"leave|go away|not|never|must)\b|n't\b", re.I)
 
 
-def policy_findings(texts):
+# CONTRIBUTING.md often leaves a rule to a page it links to. parthkhxndelwal/whats-rs says "Follow the naming rules"
+# there, and the ban on naming the tools used is in docs/naming.md, which `policy` never opened (2026-12-30).
+LINK_RX = re.compile(r"\]\(<?(?!\w+:|#|/)([^)\s#>]+\.(?:md|mdx|rst))(?:#[^)\s]*)?>?(?:\s[^)]*)?\)", re.I)
+LINK_SOURCE_RX = re.compile(r"(^|/)(CONTRIBUTING|AGENTS|CLAUDE)\.(md|mdx|rst)$", re.I)
+LINK_SKIP_RX = re.compile(r"(^|/)(README|CHANGELOG|LICEN[CS]E|SECURITY|SUPPORT|THIRD[-_]PARTY\w*)[^/]*$", re.I)
+LINKED_POLICY_MAX = 8
+
+
+def linked_policy_paths(texts):
+    """Up to LINKED_POLICY_MAX files of the repo that its CONTRIBUTING, AGENTS and CLAUDE files link to and that
+    are not in texts, the ones whose line is about commits, names, PRs or AI first."""
+    read, found = {source for source, _ in texts}, {}
+    for source, text in texts:
+        if ":" in source or not LINK_SOURCE_RX.search(source):  # "owner/.github:CONTRIBUTING.md" is another repo
+            continue
+        for line in text.splitlines():
+            for target in LINK_RX.findall(line):
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(source), target))
+                if path.startswith("..") or path in read or LINK_SKIP_RX.search(path):
+                    continue
+                about = bool(re.search(rf"\bcommits?\b|\bnam(e|es|ing)\b|\bPRs?\b|pull requests?|{_AI}", line, re.I))
+                found[path] = found.get(path, False) or about
+    return sorted(found, key=lambda p: not found[p])[:LINKED_POLICY_MAX]
+
+
+def fetch_policy_files(owner, name, files, alias):
+    """[(path, text)] of the files that exist, in one query."""
+    if not files:
+        return []
+    r = subprocess.run(["gh", "api", "graphql", "-f", "query=query { " + blob_query(owner, name, files, alias) + " }"],
+                       text=True, capture_output=True)
+    try:
+        got = (json.loads(r.stdout).get("data") or {}).get(alias) or {}
+    except ValueError:
+        return []
+    blobs = [(f, (got.get(f"f{i}") or {}).get("text")) for i, f in enumerate(files)]
+    return [(f, text) for f, text in blobs if text is not None]
+
+
+def policy_findings(texts, linked=()):
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
     Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose). An AI rule tripped by a
-    README line that isn't about contributing, nor under a heading that is, comes back as product-mention."""
+    README line that isn't about contributing, nor under a heading that is, comes back as product-mention, and so
+    does one in the files of linked: a page CONTRIBUTING links to is as often about the product as about PRs."""
     out = []
     for source, text in texts:
         workflow = source.startswith(".github/workflows/")
-        readme, heading = bool(README_RX.search(source)), ""
+        readme, heading = bool(README_RX.search(source)) or source in linked, ""
         text = ASF_HEADER_RX.sub(lambda m: "\n" * m.group().count("\n"), text)
         for no, line in enumerate(text.splitlines(), 1):
             if readme and re.match(r"#{1,6}\s", line):
@@ -2614,23 +2659,14 @@ def cmd_policy(ref):
             blob = (data.get(alias) or {}).get(f"f{i}") or {}
             if blob.get("text") is not None:
                 texts.append((prefix + f, blob["text"]))
-    extra = extra_policy_paths(owner, name, set(POLICY_FILES))
-    if extra:
-        r = subprocess.run(["gh", "api", "graphql", "-f", "query=query { " + blob_query(owner, name, extra, "extra") + " }"],
-                           text=True, capture_output=True)
-        try:
-            got = (json.loads(r.stdout).get("data") or {}).get("extra") or {}
-        except ValueError:
-            got = {}
-        for i, f in enumerate(extra):
-            blob = got.get(f"f{i}") or {}
-            if blob.get("text") is not None:
-                texts.append((f, blob["text"]))
+    texts += fetch_policy_files(owner, name, extra_policy_paths(owner, name, set(POLICY_FILES)), "extra")
+    linked = fetch_policy_files(owner, name, linked_policy_paths(texts), "linked")
+    texts += linked
     for entry in (((data.get("repo") or {}).get("wf") or {}).get("entries") or []):
         if (entry.get("object") or {}).get("text") is not None and entry["name"].endswith((".yml", ".yaml")):
             texts.append((".github/workflows/" + entry["name"], entry["object"]["text"]))
     print(f"{owner}/{name}: read " + (", ".join(s for s, _ in texts) or "no policy files"))
-    findings = policy_findings(texts)
+    findings = policy_findings(texts, {f for f, _ in linked})
     for rule, source, no, line in findings:
         print(f"  {rule:20} {source}:{no}  {line[:160]}")
     rules = sorted({f[0] for f in findings})
