@@ -116,6 +116,7 @@ Each gate writes pass/fail + evidence into `contributions/<id>/gauntlet.md`.
    A suite longer than a few minutes runs through `bin/oss suite <id> -- <command>`: it rechecks
    the issue while the suite runs, stops it when someone else takes the issue (exit 3) and writes
    the command and output tail into gauntlet.md.
+   Independent parts (test shards, lint, typecheck) go in one call, separated by `:::`, and run side by side.
    Tests that fail on the branch: `bin/oss baseline <id> <test>... -- <command>` runs them on the
    base in a temporary worktree and says which failures are pre-existing (never stash in the clone).
 3. **Static** - lint, typecheck, format check exactly as CI does. Zero new warnings.

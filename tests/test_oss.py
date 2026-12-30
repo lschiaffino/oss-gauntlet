@@ -1240,6 +1240,25 @@ class Suite(OssTest):
         self.env["OSS_SUITE_LOAD"] = "100000"
         self.assertNotIn("the machine was busy", self.oss("suite", "a", "--", "exit 1", ok=False).stdout)
 
+    def test_parts_run_at_the_same_time_and_each_one_is_recorded(self):
+        # 2026-12-30: lint, typecheck and two test shards of martian56/redcell needed a script of their own,
+        # and the last 15 lines of its output did not say which test had failed
+        self.answer(issue_detail())
+        meet = "touch {0}; for i in $(seq 100); do [ -e {1} ] && break; sleep 0.05; done; [ -e {1} ]"
+        r = self.oss("suite", "a", "--", meet.format("one", "two") + "; echo first ok", ":::",
+                     meet.format("two", "one") + "; echo 'FAIL the-test'; seq 10; exit 3", ":::", "echo", "a b", ok=False)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        for out in (r.stdout, self.read(self.gauntlet)):
+            self.assertRegex(out, r"== part exit 0: touch one.*\nfirst ok\n")
+            self.assertRegex(out, r"== part exit 3: touch two.*\nFAIL the-test\n1\n")
+            self.assertIn("== part exit 0: echo 'a b'\na b", out)
+        self.assertIn("Result: exit 3, fail", self.read(self.gauntlet))
+
+    def test_green_parts_pass_and_an_empty_part_is_refused(self):
+        self.answer(issue_detail())
+        self.assertIn("suite exit 0", self.oss("suite", "a", "--", "true", ":::", "true").stdout)
+        self.assertIn("usage: oss suite", self.oss("suite", "a", "--", "true", ":::", ok=False).stderr)
+
     def test_the_suite_runs_in_the_clone_and_keeps_its_exit_code(self):
         self.answer(issue_detail())
         r = self.oss("suite", "a", "--", "test", "-f", "lib.py", ok=False)

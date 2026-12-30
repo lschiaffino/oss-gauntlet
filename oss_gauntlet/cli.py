@@ -52,7 +52,7 @@
                           passes on the base and fails alone on the branch (the branch broke it)
                           For `go test`, when the branch changed only .go files, it runs in the clone
                           with -overlay instead: a worktree has another path and compiles everything
-  oss suite <id> -- <command>
+  oss suite <id> -- <command> [::: <command>]...
                           gate 2: run the suite in the clone (output in contributions/<id>/suite.log)
                           and recheck the issue every OSS_SUITE_RECHECK seconds while it runs;
                           stop the suite as soon as someone else opens a PR or claims the issue
@@ -61,6 +61,8 @@
                           (Playwright's browsers not installed, an encoder ffmpeg lacks, tsc errors next to a dist/ older than
                           its src/ in a package the diff doesn't touch) is named with its fix, and a
                           failure on a busy machine says how high the load went
+                          Commands separated by ::: run at the same time (test shards, lint, typecheck):
+                          each one's exit code and output tail are recorded, and one failure fails the suite
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
@@ -3584,12 +3586,45 @@ def machine_load():
         return 0.0
 
 
+# Runs every argument as a shell command at the same time and prints each output under its own PART_LINE, in order.
+PARTS_RUNNER = """
+import subprocess, sys, tempfile
+runs = []
+for part in sys.argv[1:]:
+    out = tempfile.TemporaryFile()
+    runs.append((part, out, subprocess.Popen(part, shell=True, stdout=out, stderr=subprocess.STDOUT)))
+bad = 0
+for part, out, proc in runs:
+    code = proc.wait()
+    bad = bad or code
+    out.seek(0)
+    print(f"== part exit {code}: {part}", flush=True)
+    sys.stdout.buffer.write(out.read().rstrip(b"\\n") + b"\\n")
+    sys.stdout.flush()
+sys.exit(bad if 0 <= bad < 256 else 1)
+"""
+PART_LINE = re.compile(r"^== part exit (-?\d+): ", re.M)
+
+
+def suite_digest(out, parts):
+    """What gauntlet.md keeps of a suite's output: its tail, or the tail of each part, longer for a failed one."""
+    starts = list(PART_LINE.finditer(out)) if parts else []
+    if not starts or len(starts) != len(parts):
+        return tail(out, 15)
+    ends = [m.start() for m in starts[1:]] + [len(out)]
+    digest = []
+    for m, end in zip(starts, ends):
+        head, _, body = out[m.start():end].partition("\n")
+        digest.append(head + "\n" + tail(body, 4 if m.group(1) == "0" else 15))
+    return "\n".join(digest)
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
     Aletheore/Aletheore#1982 was free before a 13-minute serial suite and had PR #2002 when it ended."""
     tests_get_ctrl_c()
-    usage = "usage: oss suite <id> -- <command>"
+    usage = "usage: oss suite <id> -- <command> [::: <command>]..."
     if "--" not in args:
         sys.exit(usage)
     i = args.index("--")
@@ -3610,7 +3645,16 @@ def cmd_suite(args):
     ref = None if published else package_issue_ref(cid)
     every = float(os.environ.get("OSS_SUITE_RECHECK", "300"))
     log_path = os.path.join(HOME, "contributions", cid, "suite.log")
-    shown = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
+    parts = []
+    if ":::" in cmd:
+        parts = [[]]
+        for word in cmd:
+            parts.append([]) if word == ":::" else parts[-1].append(word)
+        if not all(parts):
+            sys.exit(usage)
+        parts = [p[0] if len(p) == 1 else shlex.join(p) for p in parts]
+        cmd = [sys.executable, "-c", PARTS_RUNNER, *parts]
+    shown = " ::: ".join(parts) if parts else cmd[0] if len(cmd) == 1 else shlex.join(cmd)
     started = time.time()
     taken, checks, unreadable = None, 0, 0
     load_peak = machine_load()
@@ -3657,7 +3701,8 @@ def cmd_suite(args):
     if taken:
         block += ["", f"Stopped early: the issue was taken ({'; '.join(taken)})", ""]
     else:
-        block += ["", "```", tail(out, 15), "```", "", f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
+        block += ["", "```", suite_digest(out, parts), "```", "",
+                  f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
         hints = setup_hints(out) if code else []
         if code and load_peak > float(os.environ.get("OSS_SUITE_LOAD", "1.5")):
             hints.append(f"the machine was busy (load up to {load_peak:.1f} per core), which fails tests with short "
@@ -3675,7 +3720,7 @@ def cmd_suite(args):
     if taken:
         print(f"stopped after {elapsed}: {ref} was taken: {'; '.join(taken)}")
         sys.exit(3)
-    print(tail(out, 15))
+    print(suite_digest(out, parts))
     for h in hints:
         print(f"probably setup, not the change: {h}")
     print(f"suite exit {code} after {elapsed}; appended to contributions/{cid}/gauntlet.md")
