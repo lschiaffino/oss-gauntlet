@@ -684,13 +684,31 @@ class ShipFollowup(FakeGitTest):
         with open(os.path.join(d, "pr.md"), "w") as f:
             f.write("Closes #7\n\nsize-guard-growth: +3 lines\n")
         self.rules([["pr view https://github.com/o/r/pull/9 --json body", "Closes #7\r\n\r\nsize-guard-growth: +2 lines\n", 0],
+                    ["api graphql", "me\n", 0],
                     ["pr edit https://github.com/o/r/pull/9", "", 0],
                     ["pr comment https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9#issuecomment-1\n", 0]])
         self.assertIn("PR body updated", self.oss("ship", "a", "--yes").stdout)
-        self.assertEqual(self.gh_calls(), [
+        self.assertEqual([c for c in self.gh_calls() if not c.startswith("api graphql")], [
             "pr view https://github.com/o/r/pull/9 --json body --jq .body",
             "pr edit https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "pr.md"),
             "pr comment https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "followup.md")])
+
+    def keeps_their_body(self, editor, code, note):
+        d = self.add_followup()
+        with open(os.path.join(d, "pr.md"), "w") as f:
+            f.write("Closes #7\n")
+        self.rules([["pr view https://github.com/o/r/pull/9 --json body", "Closes #7\n\nAdded by them.\n", 0],
+                    ["api graphql", editor, code],
+                    ["pr comment https://github.com/o/r/pull/9", "https://github.com/o/r/pull/9#issuecomment-1\n", 0]])
+        self.assertIn(note, self.oss("ship", "a", "--yes").stdout)
+        self.assertFalse(any(c.startswith("pr edit") for c in self.gh_calls()))
+        self.assertEqual(self.ledger()["entries"][0]["status"], "shipped")
+
+    def test_followup_keeps_a_pr_body_the_maintainer_edited(self):
+        self.keeps_their_body("maintainer\n", 0, "maintainer edited the PR body on GitHub")
+
+    def test_followup_keeps_the_pr_body_when_its_editor_is_unknown(self):
+        self.keeps_their_body("", 1, "could not read who edited the PR body last")
 
     def test_followup_leaves_an_unchanged_pr_body_alone(self):
         d = self.add_followup()

@@ -988,8 +988,31 @@ def sync_pr_body(e, d):
     norm = lambda t: t.replace("\r\n", "\n").strip()
     if norm(r.stdout) == norm(want):
         return
+    editor = body_editor(e["pr_url"])
+    if editor is None:
+        print("NOTE: could not read who edited the PR body last; left it as it is")
+        return
+    if editor.lower() != me().lower():
+        print(f"NOTE: {editor} edited the PR body on GitHub, so {e['dir']}/pr.md did not replace it. Copy the text "
+              f"from the PR into pr.md, add our changes there and run "
+              f"gh pr edit {e['pr_url']} --body-file {path}")
+        return
     sh(["gh", "pr", "edit", e["pr_url"], "--body-file", path])
     print(f"PR body updated from {e['dir']}/pr.md")
+
+
+def body_editor(url):
+    """Who edited a PR's body last, or its author when nobody did (2026-12-30: a follow-up put an old pr.md over
+    a paragraph the maintainer of fluent/fluent-plugin-prometheus#292 had added). None when GitHub can't say."""
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)
+    if not m:
+        return None
+    r = subprocess.run(["gh", "api", "graphql", "-f",
+                        f'query={{repository(owner:"{m[1]}",name:"{m[2]}"){{pullRequest(number:{m[3]})'
+                        "{author{login} editor{login}}}}",
+                        "--jq", ".data.repository.pullRequest | (.editor // .author).login"],
+                       text=True, capture_output=True)
+    return r.stdout.strip() or None if r.returncode == 0 else None
 
 
 def pending_checks(rollup):
