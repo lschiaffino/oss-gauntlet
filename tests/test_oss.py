@@ -2699,6 +2699,28 @@ class Today(OssTest):
         self.assertNotIn("me/secret/pull/2", out)
         self.assertIn("commits: 55, PRs opened: 1", out)
 
+    def test_names_our_repos_whose_default_branch_fails_ci(self):
+        """2026-12-30: main of this repo went red after the run that pushed it had finished."""
+        def answer(*states, name="me/tool"):
+            a = json.loads(self.answer())
+            for c in a["data"]["viewer"]["contributionsCollection"]["commitContributionsByRepository"]:
+                if c["repository"]["nameWithOwner"] == name:
+                    c["repository"]["defaultBranchRef"] = {"name": "main", "target": {"history": {"nodes": [
+                        {"url": f"https://github.com/{name}/commit/{i}", "statusCheckRollup": s and {"state": s}}
+                        for i, s in enumerate(states)]}}}
+            return json.dumps(a)
+        # The newest commit whose checks finished decides: one still running or without checks says nothing.
+        self.rules([["api graphql", answer("PENDING", None, "FAILURE", "SUCCESS"), 0]])
+        self.assertIn("CI FAILS on main of me/tool: https://github.com/me/tool/commit/2\n", self.oss("today").stdout)
+        self.rules([["api graphql", answer("PENDING", "SUCCESS", "FAILURE"), 0]])
+        self.assertNotIn("CI FAILS", self.oss("today").stdout)
+        for name in ("o/r", "me/secret"):  # someone else's repo, a private one
+            self.rules([["api graphql", answer("FAILURE", name=name), 0]])
+            self.assertNotIn("CI FAILS", self.oss("today").stdout)
+        self.rules([["api graphql", answer("FAILURE", name="me/bot"), 0]])
+        self.assertIn("me/bot", self.oss("today").stdout.split("CI FAILS")[1])
+        self.assertNotIn("CI FAILS", self.oss("today", "--exclude", "me/bot").stdout)
+
     def test_bad_flags_and_gh_failure(self):
         self.assertIn("usage: oss today", self.oss("today", "--goal", "x", ok=False).stderr)
         self.rules([["api graphql", "boom", 1]])

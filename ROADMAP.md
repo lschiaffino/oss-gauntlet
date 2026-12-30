@@ -161,7 +161,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search --warm`: the repos that already merged us (2026-12-30: the two rings left one usable issue, and a script by hand over the ledger found fournarin/claymation#263 in seconds)
 - [x] `search --warm`: print 8 lines per repo and count the rest (2026-12-30: h0x91b/dev-3.0 and wuisabel-gif/MemWhale filled the screen and hid the other 24 repos)
 - [x] `baseline`: link the `node_modules` below the root too (2026-12-30: fournarin/claymation keeps three in skills/claymation, the test file could not load on the base, and `gauntlet.md` said the ffmpeg failure was pre-existing without testing it)
-- [ ] `today`: name the repos of ours whose default branch fails its CI (2026-12-30: 4d5a6f3 of this repo went red after the run that pushed it had finished, and the next one found it by chance)
+- [x] `today`: name the repos of ours whose default branch fails its CI (2026-12-30: 4d5a6f3 of this repo went red after the run that pushed it had finished, and the next one found it by chance)
 
 ## Tests
 

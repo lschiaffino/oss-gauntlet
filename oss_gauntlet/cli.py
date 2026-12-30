@@ -122,7 +122,8 @@
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded and private repos are listed but not
                           counted, PRs in an excluded repo show as one line with
-                          how many, and PRs in private repos are left out
+                          how many, and PRs in private repos are left out. Names the counted
+                          repos of the user whose default branch fails its CI
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
                           (<owner>/* blocks every repo of an owner, for org-wide policies)
@@ -2765,9 +2766,23 @@ def cmd_policy(ref):
 
 
 TODAY_QUERY = """query($from: DateTime!) { viewer { login contributionsCollection(from: $from) {
-  commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner isPrivate } contributions { totalCount } }
+  commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner isPrivate
+    defaultBranchRef { name target { ... on Commit { history(first: 10) { nodes { url statusCheckRollup { state } } } } } } }
+    contributions { totalCount } }
   pullRequestContributions(first: 100) { nodes { pullRequest { url title repository { nameWithOwner isPrivate } } } }
 } } }"""
+
+
+def red_main(repo):
+    """(branch, commit URL) when the newest commit of the default branch whose checks finished failed them, else None."""
+    ref = repo.get("defaultBranchRef") or {}
+    for c in (((ref.get("target") or {}).get("history") or {}).get("nodes") or []):
+        state = (c.get("statusCheckRollup") or {}).get("state")
+        if state in ("FAILURE", "ERROR"):
+            return ref["name"], c["url"]
+        if state == "SUCCESS":
+            return None
+    return None
 
 
 def cmd_today(args):
@@ -2795,13 +2810,15 @@ def cmd_today(args):
     except (ValueError, KeyError, TypeError):
         sys.exit(f"gh api graphql failed: {(r.stderr or r.stdout).strip()[:200]}")
     cc = viewer["contributionsCollection"]
-    counted = 0
+    counted, red = 0, []
     print(f"{viewer['login']}, since {start.isoformat()}")
     for c in sorted(cc["commitContributionsByRepository"], key=lambda c: -c["contributions"]["totalCount"]):
         repo, n = c["repository"]["nameWithOwner"], c["contributions"]["totalCount"]
         private = c["repository"].get("isPrivate")
         skipped = private or repo.lower() in exclude
         counted += 0 if skipped else n
+        if not skipped and repo.split("/")[0].lower() == viewer["login"].lower() and red_main(c["repository"]):
+            red.append((repo, *red_main(c["repository"])))
         print(f"  {n:>4}  {repo}" + (f"  ({'private, ' if private else ''}not counted)" if skipped else ""))
     prs = [n["pullRequest"] for n in cc["pullRequestContributions"]["nodes"]
            if n.get("pullRequest") and not n["pullRequest"]["repository"].get("isPrivate")]
@@ -2814,6 +2831,8 @@ def cmd_today(args):
         print(f"  PR    {n} in {repo}  (not counted)")
     line = f"commits: {counted}" + (f" of {goal}" + (" (goal met)" if counted >= goal else "") if goal else "")
     print(line + f", PRs opened: {len(prs)}")
+    for repo, branch, url in red:
+        print(f"CI FAILS on {branch} of {repo}: {url}")
 
 
 DAILY_GOAL = int(os.environ.get("OSS_DAILY_GOAL", "10"))
