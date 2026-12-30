@@ -2467,7 +2467,10 @@ POLICY_RULES = [
                                     r"(must|should|has to) be (read|reviewed|checked) by (a |an )?(human|person)\b.{0,20}"
                                     r"\bbefore\b.{0,20}\b(submit|submission|open)", re.I)),
     ("ai-restriction", re.compile(rf"(?=.*({_AI}|{_AGENT_CONTRIB})).*{_BAN}", re.I)),
-    ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by", re.I)),
+    ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by|"
+                                       # "Commit titles are single declarative sentences. No trailers." in the
+                                       # AGENTS.md of brekkylab/backlot, 2026-12-30
+                                       r"\b(no|without( any)?)\s+((git|commit|co-?author|extra)\s+)?trailers?\b", re.I)),
     # naming the tool in commits or PRs ("Never mention Claude or any agent in commits", "Don't commit AI
     # attribution trailers"): rule 5 of a run needs the trailer and the line that says Claude Code helped
     ("no-ai-attribution", re.compile(rf"(?=.*{_BAN})(?=.*{_ATTRIB})(?=.*({_AI}|{_TOOL}))", re.I)),

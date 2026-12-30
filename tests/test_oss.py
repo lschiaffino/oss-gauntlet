@@ -3283,6 +3283,16 @@ class Policy(OssTest):
                                                   "No new dependencies are allowed.\n"}).stdout
         self.assertIn("no AI restriction found", out)
 
+    def test_no_trailers_bans_the_co_author_line_too(self):
+        # brekkylab/backlot, 2026-12-30: it came out as "no AI restriction found"
+        for line in ("Commit titles are single declarative sentences describing the new state. No trailers.",
+                     "Write commits without any trailers.", "Plain messages, no commit trailers"):
+            out = self.run_policy({"AGENTS.md": line + "\n"}).stdout
+            self.assertIn("no-coauthor-trailer  AGENTS.md:1", out)
+            self.assertIn("oss blocklist add o/r", out)
+        out = self.run_policy({"AGENTS.md": "No trailing spaces.\nEnd the commit with the Signed-off-by trailer.\n"}).stdout
+        self.assertNotIn("no-coauthor-trailer", out)
+
     def test_reads_workflows_only_for_actions_that_auto_close_ai_prs(self):
         out = self.run_policy({}, workflows={
             "anti-slop.yml": "jobs:\n  a:\n    steps:\n      - uses: peakoss/anti-slop@v0.4.0\n",

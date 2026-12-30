@@ -154,6 +154,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `ship` of a follow-up: keep a PR body that someone else edited on GitHub (2026-12-30: an old `pr.md` replaced a paragraph the maintainer had added to fluent/fluent-plugin-prometheus#292)
 - [x] `policy`: "wait for a maintainer to acknowledge before writing code" is claim-first (2026-12-30: apache/iceberg-go came out with only its DCO line)
 - [x] `suite`: run parts separated by `:::` at the same time and record each one (2026-12-30: the checks and test shards of llmmanorg/llmman and martian56/redcell needed a script of their own, whose output hid the test that failed)
+- [x] `policy`: "No trailers" in the commit rules bans the co-author line (2026-12-30: brekkylab/backlot came out with no AI restriction, and only reading its AGENTS.md showed it)
 
 ## Tests
 
