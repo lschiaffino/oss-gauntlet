@@ -55,6 +55,10 @@ def issue(state="OPEN", assignees=(), linked=(), referenced=()):
     }}}})
 
 
+# No git of a test reads this machine's config or makes up an identity from its host name, not even one run
+# without GIT_ENV: that hid a commit that failed only in CI (2026-12-30).
+os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="1",
+                  GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t",
                GIT_COMMITTER_EMAIL="t@x", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -1081,7 +1085,7 @@ class Baseline(OssTest):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write(text)
-        git = lambda *a: subprocess.run(["git", *a], cwd=self.clone, check=True, capture_output=True)
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.clone, env=GIT_ENV, check=True, capture_output=True)
         branch = subprocess.run(["git", "branch", "--show-current"], cwd=self.clone, text=True, capture_output=True).stdout.strip()
         git("checkout", "-q", "main")
         put(".gitignore", "node_modules/\n")

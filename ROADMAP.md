@@ -161,6 +161,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `search --warm`: the repos that already merged us (2026-12-30: the two rings left one usable issue, and a script by hand over the ledger found fournarin/claymation#263 in seconds)
 - [x] `search --warm`: print 8 lines per repo and count the rest (2026-12-30: h0x91b/dev-3.0 and wuisabel-gif/MemWhale filled the screen and hid the other 24 repos)
 - [x] `baseline`: link the `node_modules` below the root too (2026-12-30: fournarin/claymation keeps three in skills/claymation, the test file could not load on the base, and `gauntlet.md` said the ffmpeg failure was pre-existing without testing it)
+- [ ] `today`: name the repos of ours whose default branch fails its CI (2026-12-30: 4d5a6f3 of this repo went red after the run that pushed it had finished, and the next one found it by chance)
 
 ## Tests
 
@@ -169,6 +170,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `show` with a real temporary git repo
 - [x] `tests/parallel.py`: the same tests, one process per class (2026-12-25: the serial suite took 79 s before every push)
 - [x] `tests/parallel.py`: split the long classes in batches (2026-12-28: the last cores sat idle while `Sync` finished its 26 tests alone)
+- [x] No test reads this machine's git config or makes up an identity (2026-12-30: a commit without one passed here and failed only in CI)
 
 ## Docs
 
