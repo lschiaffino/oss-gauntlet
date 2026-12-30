@@ -2119,6 +2119,11 @@ CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|lo
                    r"i('?ll| will) (take|work on|pick|tackle)|can i (work on|take|pick)|"
                    r"(please )?assign (this |it )?to me|picking (this|it) up|"
                    r"i'?\s?a?m (taking|picking|grabbing|tackling|claiming) (this|it)\b|i'?\s?a?m on (it|this)\b)|(^|\s)/(take|claim|assign)\b|"
+                   # "I can take this on" (griptape-ai/griptape#2527) and "Thanks, I can do this in the core"
+                   # (freescout-help-desk/freescout#6025) read as free on 2026-12-30. "I can do this" alone is left
+                   # out: reports use it for what works ("I can do this in the app but not in the API")
+                   r"\bi can (take|tackle|handle|implement|pick up|work on) (this|it)\b|"
+                   r"\bthank(s| you)\b[^.\n]{0,40}\bi can do (this|it)\b|"
                    # Portuguese and Spanish ("eu pego" is how melgarafael/DeskcommCRM reserves an issue)
                    r"\beu (pego|fico com)\b|\bpego (esta|essa|este|esse)\b|\b(posso|quero|vou) pegar\b|"
                    r"\bestou trabalhando ni?(sso|ssa|sto|sta)\b|\byo (me )?(lo|la) (tomo|agarro)\b|"

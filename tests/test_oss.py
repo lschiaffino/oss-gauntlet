@@ -3100,6 +3100,14 @@ class Issue(OssTest):
         for body in ("I'm on Windows and it breaks too", "I'm taking a look at the logs, same error here"):
             self.assertTrue(self.run_issue(issue_detail(comments=[("zed", 1, body)])).endswith("free\n"), body)
 
+    def test_i_can_take_this_on_is_a_claim(self):
+        for body in ("I can take this on. I plan to decode ~1 before ~0.", "Thanks, I can do this in the core.",
+                     "I can implement it if nobody else is on it"):
+            out = self.run_issue(issue_detail(comments=[("bob", 1, body)]))
+            self.assertIn("claimed by bob", out, body)
+        for body in ("I can do this in the app but not in the API.", "I can reproduce it on main."):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("bob", 1, body)])).strip().endswith("free"), body)
+
     def test_an_offer_to_send_a_pr_counts_in_the_issue_and_in_comments(self):
         out = self.run_issue(issue_detail(body="Repro above.\n\nHappy to send a PR if that helps."))
         self.assertIn("rep offered a PR", out)
