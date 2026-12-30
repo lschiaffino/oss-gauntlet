@@ -2759,6 +2759,29 @@ class Followup(OssTest):
         self.assertIn("a followup-ready: 1 new commit(s)", self.oss("followup", "a").stdout)
         self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
 
+    def test_reproduce_followup_puts_the_fix_back_to_what_the_pr_has(self):
+        """2026-12-30: the file that git-pkgs/forge#286 adds does not exist on the base, so there every test failed."""
+        clone = self.setup_shipped()
+        lib = os.path.join(clone, "lib.py")
+        with open(lib) as f:
+            in_pr = f.read()
+        with open(lib, "a") as f:
+            f.write("# review\n")
+        self.git("commit", "-q", "-am", "Address review", cwd=clone)
+        r = self.oss("reproduce", "a", "--followup", "lib.py", "--", "cat lib.py; grep -q review lib.py")
+        self.assertIn("(lib.py as on fork/fix/1)", r.stdout)
+        self.assertIn("without the fix: exit 1, with the fix: exit 0: pass", r.stdout)
+        with open(lib) as f:
+            self.assertEqual(f.read(), in_pr + "# review\n")
+        with open(os.path.join(self.home, "contributions", "a", "gauntlet.md")) as f:
+            self.assertIn("Fix files put back to fork/fix/1", f.read())
+        self.git("push", "-q", "fork", "fix/1", cwd=clone)
+        r = self.oss("reproduce", "a", "--followup", "lib.py", "--", "true", ok=False)
+        self.assertIn("lib.py is the same as on fork/fix/1", r.stderr)
+        self.git("remote", "remove", "fork", cwd=clone)
+        r = self.oss("reproduce", "a", "--followup", "lib.py", "--", "true", ok=False)
+        self.assertIn("can't find fork/fix/1 in work/r", r.stderr)
+
     def test_needs_the_reply_and_a_shipped_pr(self):
         self.setup_shipped(reply="  \n")
         self.assertIn("write contributions/a/followup.md first", self.oss("followup", "a", ok=False).stderr)

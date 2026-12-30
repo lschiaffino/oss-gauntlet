@@ -108,7 +108,7 @@ Each gate writes pass/fail + evidence into `contributions/<id>/gauntlet.md`.
 1. **Reproduce** - the new test fails on the default branch and passes on ours
    (`bin/oss reproduce <id> <fix files>... -- <test command>`: swaps only the fix files back
    to the base, restores them even if interrupted, and writes both runs into gauntlet.md;
-   never a hand-written `git stash` chain). For features: the test exercises the new behavior.
+   never a hand-written `git stash` chain; `--followup` for a review change on an open PR). For features: the test exercises the new behavior.
 2. **Suite** - the repo's full relevant test command passes (the one CI runs; read
    `.github/workflows`). Paste the command and the tail of the output. Run each CI step
    in its own subshell `( ... )` so a `cd` in one step can't break the next. Shell is zsh:

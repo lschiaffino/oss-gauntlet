@@ -17,6 +17,8 @@ result to `gauntlet.md`. Name only the fix files: the new test has to stay in pl
 A config-only fix (a `.gitignore` line, a tool setting) has no test to write: pass `--check`
 with a command that proves it (ex. `git check-ignore -q path`), and `gauntlet.md` says it was
 a check, not a test. Files the check leaves in the clone (ignored ones too) are removed after each run.
+For a review change on an open PR, `--followup` puts the files back to what the PR already has
+instead of the base branch.
 
 **Caught:** a test that passes on the default branch proves nothing. A stronger form is a
 mutation: on vshulcz/deja-vu#6801 the run removed the new empty-span filter, swapped an order

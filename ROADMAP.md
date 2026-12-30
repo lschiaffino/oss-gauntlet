@@ -157,6 +157,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: "No trailers" in the commit rules bans the co-author line (2026-12-30: brekkylab/backlot came out with no AI restriction, and only reading its AGENTS.md showed it)
 - [x] `policy`: read the pages CONTRIBUTING and AGENTS.md link to (2026-12-30: parthkhxndelwal/whats-rs bans naming the AI tool in docs/naming.md, and the repo came out with no AI restriction)
 - [x] `issue`: "I can take this on" and "Thanks, I can do this" are claims (2026-12-30: griptape-ai/griptape#2527 and freescout-help-desk/freescout#6025 read as free)
+- [x] `reproduce --followup`: put the fix back to what the open PR has (2026-12-30: the review fix of git-pkgs/forge#286 is in a file the PR adds, so against the base every test fails, and the run wrote a `go test -overlay` by hand)
 
 ## Tests
 

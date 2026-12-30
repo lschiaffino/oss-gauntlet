@@ -35,12 +35,14 @@
                           (repos like F3-Nation ask outside PRs to open as drafts until CI ran).
                           --no-ci: also when no check ran at all, for a repo that starts an
                           outside PR's CI only after it is ready; red or running checks still refuse
-  oss reproduce <id> [--check] <fix path>... -- <test command>
+  oss reproduce <id> [--check] [--followup] <fix path>... -- <test command>
                           gate 1: put only the fix files back to the base branch, run the test
                           (must fail), restore them even when interrupted, run it again (must
                           pass) and append both results to gauntlet.md. Exits 1 unless it reproduces.
                           --check: a config-only fix proved by a command, not a test (said in
-                          gauntlet.md); files the check leaves in the clone are removed
+                          gauntlet.md); files the check leaves in the clone are removed.
+                          --followup: put the fix files back to what the open PR already has (the
+                          fork's branch) instead, to prove the tests of a review change
   oss baseline <id> [--runs N] <test>... -- <command>
                           run tests that fail on the package branch against the base in a
                           temporary git worktree (never a stash in the clone), N runs per test
@@ -3166,9 +3168,9 @@ def cmd_doctor():
         sys.exit(1)
 
 
-def base_ref(clone, base):
-    """The commit the package branched from: merge-base with origin/<base>, else with <base>."""
-    for ref in (f"origin/{base}", base):
+def base_ref(clone, base, refs=None):
+    """The commit the package branched from: merge-base with origin/<base>, else with <base> (or with `refs`)."""
+    for ref in refs or (f"origin/{base}", base):
         r = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=clone, text=True, capture_output=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
@@ -3225,13 +3227,14 @@ def cmd_reproduce(args):
     both results to gauntlet.md. On 2026-12-21 an interrupted `git stash; test; git stash pop` left the fix
     stashed, and a `git stash` of everything had stashed the new test too, so the failing run proved nothing."""
     tests_get_ctrl_c()
-    usage = "usage: oss reproduce <id> [--check] <fix path>... -- <test command>"
+    usage = "usage: oss reproduce <id> [--check] [--followup] <fix path>... -- <test command>"
     if "--" not in args:
         sys.exit(usage)
     i = args.index("--")
     head, cmd = args[:i], args[i + 1:]
     check = "--check" in head
-    head = [a for a in head if a != "--check"]
+    followup = "--followup" in head
+    head = [a for a in head if a not in ("--check", "--followup")]
     if len(head) < 2 or not cmd:
         sys.exit(usage)
     cid, paths = head[0], head[1:]
@@ -3244,9 +3247,17 @@ def cmd_reproduce(args):
     clone = os.path.join(HOME, meta["clone"])
     if not os.path.isdir(clone):
         sys.exit(f"the clone {meta['clone']} is missing")
-    base = base_ref(clone, meta["base"])
+    if followup:
+        # 2026-12-30: the review fix of git-pkgs/forge#286 changed a file the PR itself adds. Against the base
+        # every test of the file fails, so that run would have proved nothing about the two new ones.
+        source = f"fork/{meta.get('branch')}"
+        base = base_ref(clone, None, refs=[source])
+    else:
+        source = meta["base"]
+        base = base_ref(clone, source)
     if not base:
-        sys.exit(f"can't find {meta['base']} or origin/{meta['base']} in {meta['clone']}")
+        sys.exit(f"can't find {source} in {meta['clone']}" if followup else
+                 f"can't find {source} or origin/{source} in {meta['clone']}")
     root = os.path.realpath(clone)
     saved, originals = {}, {}
     for p in paths:
@@ -3260,7 +3271,7 @@ def cmd_reproduce(args):
         r = subprocess.run(["git", "show", f"{base}:{p}"], cwd=clone, capture_output=True)
         originals[p] = r.stdout if r.returncode == 0 else None  # None: the fix adds the file
         if originals[p] == saved[p]:
-            sys.exit(f"{p} is the same as on {meta['base']}: it is not part of the fix")
+            sys.exit(f"{p} is the same as on {source}: it is not part of the fix")
 
     untracked_before = untracked(clone) if check else set()
     stray = []
@@ -3292,7 +3303,7 @@ def cmd_reproduce(args):
             else:
                 with open(full, "wb") as f:
                     f.write(data)
-        print(f"without the fix ({', '.join(paths)} as on {meta['base']}): {' '.join(cmd)}", flush=True)
+        print(f"without the fix ({', '.join(paths)} as on {source}): {' '.join(cmd)}", flush=True)
         before = run_test(cmd, clone)
     finally:
         for p, data in saved.items():
@@ -3315,7 +3326,7 @@ def cmd_reproduce(args):
     block = [f"## Gate 1 - Reproduce (oss reproduce, {now()[:16].replace('T', ' ')} UTC)", ""]
     if check:
         block += ["Not a test: a check command for a config-only fix (no code path a unit test could reach).", ""]
-    block += [f"Fix files put back to {meta['base']} ({base[:10]}): {', '.join(paths)}",
+    block += [f"Fix files put back to {source} ({base[:10]}): {', '.join(paths)}",
              f"{'Check' if check else 'Command'}: `{' '.join(cmd)}`", "",
              f"Without the fix: exit {before[0]}", "```", tail(before[1]), "```", "",
              f"With the fix: exit {after[0]}", "```", tail(after[1]), "```", "",
