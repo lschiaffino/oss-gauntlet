@@ -2139,6 +2139,32 @@ class Search(OssTest):
         self.assertIn("[ours: merged #40] ", next(l for l in out.splitlines() if "a/b#1 " in l))
         self.assertNotIn("[ours", next(l for l in out.splitlines() if "a/b#2 " in l))
 
+    def test_warm_searches_the_repos_that_merged_us_but_not_today(self):
+        today = datetime.now().strftime("%Y%m%d")
+        def entry(cid, name, status):
+            return {"id": f"{cid}-x", "repo": name, "issue": 1, "status": status, "type": "pr",
+                    "pr_url": f"https://github.com/{name}/pull/2"}
+        old = [entry(f"2020010{n % 9 + 1}", f"w/r{n:02}", "merged") for n in range(21)]
+        self.write_ledger(old + [entry("20200102", "w/closed", "closed"), entry("20200103", "w/now", "merged"),
+                                 entry(today, "w/now", "merged")])
+        self.rules([["api search/issues", hits([found("w/r00", 5)]), 0],
+                    ["api graphql", repo_answer(repo("w/r00", stars=900)), 0]])
+        r = self.oss("search", "--warm")
+        searches = [c for c in self.gh_calls() if c.startswith("api search/issues")]
+        self.assertEqual(len(searches), 2)  # 20 repos in one search
+        self.assertIn("repo:w/r00 repo:w/r01", searches[0])
+        self.assertIn("repo:w/r20 updated:>=", searches[1])
+        self.assertIn('"contributions welcome"', searches[0])
+        self.assertNotRegex(" ".join(searches), "w/closed|w/now")
+        self.assertIn("w/r00#5", r.stdout)
+        self.assertIn("warm, 21 repos that merged us", r.stdout)
+
+    def test_warm_needs_a_merged_pr_and_takes_no_topic(self):
+        self.assertIn("no repo to search", self.oss("search", "--warm", ok=False).stderr)
+        self.assertIn("not topics", self.oss("search", "--warm", "games", ok=False).stderr)
+        self.assertIn("not both", self.oss("search", "--warm", "--fresh", ok=False).stderr)
+        self.assertEqual(self.gh_calls(), [])
+
     def test_other_repos_of_an_owner_we_sent_a_pr_today_are_tagged(self):
         today = datetime.now().strftime("%Y%m%d")
         self.write_ledger([{"id": f"{today}-o-one-1", "repo": "o/one", "issue": 1, "status": "shipped",

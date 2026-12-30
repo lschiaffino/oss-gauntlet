@@ -103,6 +103,9 @@
                           repo, issues created in the last N days
                           (default 3), the common and the rarer labels in one search each per
                           language we can run (up to 300 issues), same filters
+  oss search --warm [--days N]
+                          the same labels as --fresh in the repos that already merged a PR of ours (but none
+                          today), updated in the last N days (default 30), same filters. Few calls: try it first
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
                           tag [maybe fixed] an issue a merged PR mentions, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
@@ -1890,6 +1893,33 @@ def fresh_issues(since):
     return found
 
 
+WARM_BATCH = 20  # repos per search
+
+
+def warm_repos(led):
+    """Repos that merged a PR of ours, without the ones that got one today (one PR per repo a day). On 2026-12-30
+    both rings gave one candidate in 118 issues, and the repos that knew us had 200 open, most of them untouched."""
+    today = datetime.now().strftime("%Y%m%d")
+    known = {e["repo"].lower(): e["repo"] for e in led["entries"] if e.get("status") == "merged" and e.get("repo")}
+    for e in led["entries"]:
+        if (e.get("id") or "").startswith(today) and e.get("pr_url") and e.get("repo"):
+            known.pop(e["repo"].lower(), None)
+    return sorted(known.values(), key=str.lower)
+
+
+def warm_issues(names, since):
+    """{url: issue} for the labels of ring 2 in these repos, WARM_BATCH of them per search."""
+    found = {}
+    labels = [l for group in FRESH_LABELS for l in group]
+    total = (len(names) + WARM_BATCH - 1) // WARM_BATCH
+    for n in range(total):
+        batch = names[n * WARM_BATCH:(n + 1) * WARM_BATCH]
+        for i in label_search(f"{' '.join('repo:' + r for r in batch)} updated:>={since}", labels, "created", FRESH_LIMIT,
+                              f"search {n + 1}/{total}: {batch[0]} to {batch[-1]}, {len(found)} issues so far"):
+            found.setdefault(i["url"], i)
+    return found
+
+
 BURST = 4  # this many issues of one repo whose titles start alike print as one line
 
 
@@ -1957,10 +1987,12 @@ NOT_A_TASK = re.compile(r"^\W*(dependency dashboard\W*$|snyk vulnerability\b)", 
 
 
 def cmd_search(led, args):
-    usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh [--days N] [--check]"
-    fresh, check = "--fresh" in args, "--check" in args
-    args = [a for a in args if a not in ("--fresh", "--check")]
-    days = 3 if fresh else 14
+    usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh|--warm [--days N] [--check]"
+    fresh, warm, check = "--fresh" in args, "--warm" in args, "--check" in args
+    args = [a for a in args if a not in ("--fresh", "--warm", "--check")]
+    if fresh and warm:
+        sys.exit("--fresh or --warm, not both: " + usage)
+    days = 3 if fresh else 30 if warm else 14
     if "--days" in args:
         i = args.index("--days")
         try:
@@ -1969,7 +2001,14 @@ def cmd_search(led, args):
             sys.exit(usage)
         args = args[:i] + args[i + 2:]
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
-    if fresh:
+    if warm:
+        if args:
+            sys.exit("--warm searches the repos that merged us, not topics: " + usage)
+        names = warm_repos(led)
+        if not names:
+            sys.exit("no repo to search: --warm needs one that merged a PR of ours, and none of ours there today")
+        found, scope = warm_issues(names, since), f"warm, {len(names)} repos that merged us, updated since {since}"
+    elif fresh:
         if args:
             sys.exit("--fresh searches every repo, not topics: " + usage)
         found, scope = fresh_issues(since), f"fresh, languages: {', '.join(FRESH_LANGUAGES)}, created since {since}"
