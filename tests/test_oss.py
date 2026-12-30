@@ -3386,6 +3386,12 @@ class Policy(OssTest):
             self.assertIn(rule, out)
         self.assertIn("no AI restriction found; also: cla, claim-first, dco", out)
 
+    def test_waiting_for_an_answer_before_writing_code_is_claim_first(self):
+        # apache/iceberg-go, 2026-12-30: only the dco line came out, and the claim rule was found by reading the file
+        out = self.run_policy({"CONTRIBUTING.md": "Leave a comment on the issue and wait for a maintainer to acknowledge "
+                                                  "before writing code.\n"}).stdout
+        self.assertIn("claim-first          CONTRIBUTING.md:1", out)
+
     def test_says_whether_the_cla_is_already_signed(self):
         files = {"CONTRIBUTING.md": "You must sign our CLA.\n"}
         self.assertIn("CLA: not in cla_signed, mark the package needs_cla", self.run_policy(files).stdout)

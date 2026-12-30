@@ -2478,7 +2478,7 @@ POLICY_RULES = [
     ("human-voice", re.compile(r"in (your|their) own (voice|words)|AI (tools? )?(must|may|should) not write|"
                                r"(must|should) be written by (you|a human|a person)|never let an? (agent|AI)\b|"
                                r"\bno (AI|LLM)\b.{0,40}\b(allowed|accepted|permitted) in\b.{0,40}\b(descriptions?|comments?)\b", re.I)),
-    ("claim-first", re.compile(r"(comment|ask|claim|wait).{0,60}\b(before|until)\b.{0,40}(start|work|assign|open)|"
+    ("claim-first", re.compile(r"(comment|ask|claim|wait).{0,60}\b(before|until)\b.{0,40}(start|work|assign|open|writ|cod(e|ing)\b)|"
                                r"(^|\s)/(take|claim)\b|get (it )?assigned (first|before)", re.I)),
     ("cla", re.compile(r"\bCLA\b|contributor license agreement", re.I)),
     ("dco", re.compile(r"signed-off-by|\bDCO\b|developer certificate of origin", re.I)),
