@@ -105,7 +105,8 @@
                           language we can run (up to 300 issues), same filters
   oss search --warm [--days N]
                           the same labels as --fresh in the repos that already merged a PR of ours (but none
-                          today), updated in the last N days (default 30), same filters. Few calls: try it first
+                          today), updated in the last N days (default 30), same filters. Few calls: try it first.
+                          Prints up to 8 lines per repo, newest issues first (--all: every one)
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
                           tag [maybe fixed] an issue a merged PR mentions, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
@@ -1920,6 +1921,7 @@ def warm_issues(names, since):
     return found
 
 
+REPO_LINES = 8  # lines `search --warm` prints for one repo
 BURST = 4  # this many issues of one repo whose titles start alike print as one line
 
 
@@ -1987,9 +1989,10 @@ NOT_A_TASK = re.compile(r"^\W*(dependency dashboard\W*$|snyk vulnerability\b)", 
 
 
 def cmd_search(led, args):
-    usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh|--warm [--days N] [--check]"
+    usage = "usage: oss search [topic]... [--days N] [--check] | oss search --fresh|--warm [--all] [--days N] [--check]"
     fresh, warm, check = "--fresh" in args, "--warm" in args, "--check" in args
-    args = [a for a in args if a not in ("--fresh", "--warm", "--check")]
+    every = "--all" in args
+    args = [a for a in args if a not in ("--fresh", "--warm", "--check", "--all")]
     if fresh and warm:
         sys.exit("--fresh or --warm, not both: " + usage)
     days = 3 if fresh else 30 if warm else 14
@@ -2101,7 +2104,12 @@ def cmd_search(led, args):
             if i["repo"] in fast:
                 i["title"] = f"[fast: {fast[i['repo']]} PRs/{FAST_HOURS}h] " + i["title"]
     shown, collapsed = collapse_bursts(rows), 0
+    lines_of, beyond = {}, {}
     for i, like in shown:
+        lines_of[i["repo"]] = lines_of.get(i["repo"], 0) + 1
+        if warm and not every and lines_of[i["repo"]] > REPO_LINES:
+            beyond[i["repo"]] = beyond.get(i["repo"], 0) + 1 + len(like)
+            continue
         more = ""
         if like:
             collapsed += len(like)
@@ -2114,6 +2122,9 @@ def cmd_search(led, args):
           f"{len(dropped)} repos dropped, {scope})")
     if collapsed:
         print(f"  collapsed {collapsed} near-identical issues into the line of the first one of their repo")
+    if beyond:
+        print(f"  not printed, past {REPO_LINES} lines per repo (--all prints them): "
+              + ", ".join(f"{r} ({n})" for r, n in sorted(beyond.items(), key=lambda x: -x[1])))
     if automatic:
         print(f"  left out {automatic} dependency dashboards and scanner alerts")
     if GH_FAILURES:

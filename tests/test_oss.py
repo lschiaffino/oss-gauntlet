@@ -2159,6 +2159,22 @@ class Search(OssTest):
         self.assertIn("w/r00#5", r.stdout)
         self.assertIn("warm, 21 repos that merged us", r.stdout)
 
+    def test_warm_prints_a_few_lines_per_repo_unless_asked_for_all(self):
+        self.write_ledger([{"id": f"20200101-w-{n}-1", "repo": f"w/{n}", "issue": 1, "status": "merged", "type": "pr",
+                            "pr_url": f"https://github.com/w/{n}/pull/2"} for n in ("busy", "calm")])
+        self.rules([["api search/issues", hits([found("w/busy", n, f"Task{n} is a job") for n in range(1, 12)]
+                                               + [found("w/calm", 5)]), 0],
+                    ["api graphql", repo_answer(repo("w/busy", stars=900), repo("w/calm", stars=300)), 0]])
+        out = self.oss("search", "--warm").stdout
+        self.assertEqual(out.count("w/busy#"), 8)
+        self.assertIn("w/busy#11 ", out)  # the newest stay
+        self.assertNotIn("w/busy#3 ", out)
+        self.assertIn("w/calm#5 ", out)
+        self.assertIn("(--all prints them): w/busy (3)", out)
+        out = self.oss("search", "--warm", "--all").stdout
+        self.assertEqual(out.count("w/busy#"), 11)
+        self.assertNotIn("not printed", out)
+
     def test_warm_needs_a_merged_pr_and_takes_no_topic(self):
         self.assertIn("no repo to search", self.oss("search", "--warm", ok=False).stderr)
         self.assertIn("not topics", self.oss("search", "--warm", "games", ok=False).stderr)
