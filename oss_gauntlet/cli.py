@@ -126,8 +126,8 @@
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded and private repos are listed but not
-                          counted, PRs in an excluded repo show as one line with
-                          how many, and PRs in private repos are left out. Names the counted
+                          counted, PRs in an excluded repo or in one of the user's own
+                          show as one line with how many, and PRs in private repos are left out. Names the counted
                           repos of the user whose default branch fails its CI
   oss blocklist [add <o/r> "reason"]
                           list the blocklist, or add a repo to it with today's date
@@ -2866,12 +2866,17 @@ def cmd_today(args):
     skipped_prs = Counter(pr["repository"]["nameWithOwner"] for pr in prs
                           if pr["repository"]["nameWithOwner"].lower() in exclude)
     prs = [pr for pr in prs if pr["repository"]["nameWithOwner"] not in skipped_prs]
-    for pr in prs:
+    # Our own repos can open dozens a day: a count each, so the PRs to other people's repos stay in sight.
+    own = lambda pr: pr["repository"]["nameWithOwner"].split("/")[0].lower() == viewer["login"].lower()
+    outside = [pr for pr in prs if not own(pr)]
+    for pr in outside:
         print(f"  PR    {pr['url']}  {pr['title'][:70]}")
+    for repo, n in Counter(pr["repository"]["nameWithOwner"] for pr in prs if own(pr)).most_common():
+        print(f"  PR    {n} in {repo}")
     for repo, n in skipped_prs.most_common():
         print(f"  PR    {n} in {repo}  (not counted)")
     line = f"commits: {counted}" + (f" of {goal}" + (" (goal met)" if counted >= goal else "") if goal else "")
-    print(line + f", PRs opened: {len(prs)}")
+    print(line + f", PRs opened: {len(prs)}" + (f" ({len(outside)} outside our repos)" if len(outside) < len(prs) else ""))
     for repo, branch, url in red:
         print(f"CI FAILS on {branch} of {repo}: {url}")
 

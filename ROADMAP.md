@@ -167,6 +167,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `suite`: warn when test parts side by side have no worker cap (2026-12-31: three vitest shards of prapaa-ai/agav took every core each, and three tests with short time limits failed)
 - [x] `add`: take back a skipped package (2026-12-31: apache/iceberg-go#3062 was skipped while its claim waited, a maintainer assigned it to us, and the finished package was "already in the ledger")
 - [x] `sync`: say when the issue of an interrupted package was taken (2026-12-31: a reboot stopped the run on vshulcz/deja-vu#7116, someone else opened a PR meanwhile, and `status` only said to finish the gauntlet)
+- [x] `today`: a count per repo for the PRs in our own repos (2026-12-31: 54 of them hid the five opened elsewhere)
 
 ## Tests
 

@@ -2757,6 +2757,20 @@ class Today(OssTest):
         self.assertNotIn("me/secret/pull/2", out)
         self.assertIn("commits: 55, PRs opened: 1", out)
 
+    def test_prs_in_our_own_repos_are_a_count_each(self):
+        """2026-12-31: 54 PRs of our own repos hid the five opened elsewhere."""
+        a = json.loads(self.answer())
+        nodes = a["data"]["viewer"]["contributionsCollection"]["pullRequestContributions"]["nodes"]
+        for n, repo in enumerate(("me/tool", "me/bot", "me/tool")):
+            nodes.insert(0, {"pullRequest": {"url": f"https://github.com/{repo}/pull/{n}", "title": "Ours",
+                                             "repository": {"nameWithOwner": repo}}})
+        self.rules([["api graphql", json.dumps(a), 0]])
+        out = self.oss("today", "--exclude", "me/bot").stdout
+        self.assertIn("  PR    https://github.com/o/r/pull/7  Fix it\n  PR    2 in me/tool\n"
+                      "  PR    1 in me/bot  (not counted)\n", out)
+        self.assertNotIn("Ours", out)
+        self.assertIn("PRs opened: 3 (1 outside our repos)", out)
+
     def test_names_our_repos_whose_default_branch_fails_ci(self):
         """2026-12-30: main of this repo went red after the run that pushed it had finished."""
         def answer(*states, name="me/tool"):
