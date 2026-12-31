@@ -2523,7 +2523,8 @@ _AGENT_CONTRIB = (r"\b(agents?|agentic|bots?)\b.{0,40}\b(open|submit|send|creat|
 _AUTONOMY = (r"(human[- ]in[- ]the[- ]loop|without (a |any )?(human|person)|autonomous(ly)?|unsupervised|unattended|on (its|their) own|"
              r"fully[- ]automat\w*|without (human )?(review|supervision|oversight))")
 _ATTRIB = r"\b(attribut\w*|mention\w*|credit\w*|signatures?|generated[- ]with|footers?|trailers?|nam(e|ing) the tool)\b"
-_TOOL = r"\b(agents?|assistants?|the tool( used)?)\b"
+# the "agents" of an AGENTS.md link or an .agents/ path is a file, not a tool
+_TOOL = r"(?<!\.)\b(agents?(?!\.md\b)|assistants?|the tool( used)?)\b"
 POLICY_RULES = [
     # checked first: a line that trips it is not also reported as a plain ai-restriction
     ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}|"
@@ -2672,6 +2673,16 @@ def fetch_policy_files(owner, name, files, alias):
 
 
 def policy_findings(texts, linked=()):
+def bans_coauthor(line):
+    """True when a ban is about the co-author trailer: in the sentence that names it, or in the one before
+    ("Never add trailers. That includes Co-Authored-By."). In a one-line paragraph the ban is often about something
+    else: "credit the author with a `Co-authored-by` trailer. PRs opened by bots are never closed." (F3-Nation)."""
+    parts = re.split(r"(?<=[.!?])\s+", line)
+    rx = dict(POLICY_RULES)["no-coauthor-trailer"]
+    return any(rx.search(" ".join(parts[max(0, i - 1):i + 1])) for i, part in enumerate(parts)
+               if re.search(r"co-?authored-?by|trailers?\b", part, re.I))
+
+
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
     Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose). An AI rule tripped by a
     README line that isn't about contributing, nor under a heading that is, comes back as product-mention, and so
@@ -2689,6 +2700,8 @@ def policy_findings(texts, linked=()):
             else:
                 hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
             if "human-approval" in hits and not AGENT_FILE_RX.search(source):
+            if "no-coauthor-trailer" in hits and not bans_coauthor(line):
+                hits.remove("no-coauthor-trailer")
                 hits.remove("human-approval")  # there it is the issue or the maintainer that must agree first
             if "cla" in hits and NO_CLA_RX.search(line):
                 hits[hits.index("cla")] = "no-cla"

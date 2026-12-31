@@ -163,6 +163,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `baseline`: link the `node_modules` below the root too (2026-12-30: fournarin/claymation keeps three in skills/claymation, the test file could not load on the base, and `gauntlet.md` said the ffmpeg failure was pre-existing without testing it)
 - [x] `today`: name the repos of ours whose default branch fails its CI (2026-12-30: 4d5a6f3 of this repo went red after the run that pushed it had finished, and the next one found it by chance)
 - [x] `sync`: show the red checks a PR shares with its base branch (2026-12-30: fluent/fluentd#5892 had three red Windows jobs, `master` had the same three, and sync knew it but said nothing, so a run reported them as not investigated)
+- [x] `policy`: a ban on the co-author trailer has to be about it (2026-12-31: three lines of F3-Nation/f3-nation about other things ended in "blocklist the repo", and it merges our PRs)
 
 ## Tests
 

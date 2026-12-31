@@ -3461,6 +3461,22 @@ class Policy(OssTest):
         self.assertNotIn("ci.yml", out.split("\n", 1)[1])
         self.assertNotIn("notes.txt", out)
         self.assertIn("the repo screens out AI-written PRs", out)
+    def test_a_ban_elsewhere_in_the_line_is_no_ban_on_the_trailer(self):
+        # F3-Nation/f3-nation, 2026-12-31: these three lines ended in "blocklist the repo", and it takes our PRs
+        lines = ("The next close needs a new reminder. A maintainer may finish the work in a new PR and credit "
+                               "the author with a `Co-authored-by` trailer. PRs opened by bots are never reminded or closed.",
+                 "Use when writing markdown (.agents/skills, app AGENTS.md), even if durability is never "
+                                    "mentioned.",
+                 "Follow the [write rules](../AGENTS.md#writing) (signature, never resolving threads).")
+        for line in lines:
+            out = self.run_policy({"AGENTS.md": line + "\n"}).stdout
+            self.assertNotIn("no-coauthor-trailer", out, line)
+            self.assertNotIn("no-ai-attribution", out, line)
+            self.assertNotIn("oss blocklist add", out, line)
+        for line in ("Keep commits small. Never add trailers. That includes Co-Authored-By.",
+                     "Agents must not add a signature to commits."):
+            self.assertIn("oss blocklist add o/r", self.run_policy({"AGENTS.md": line + "\n"}).stdout, line)
+
 
     def test_reads_policy_pages_in_a_docs_site_too(self):
         # actualbudget/actual, 2026-12-20: the AI policy lives in the docs package, not at the root
