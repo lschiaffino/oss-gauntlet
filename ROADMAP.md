@@ -177,6 +177,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `tests/parallel.py`: the same tests, one process per class (2026-12-25: the serial suite took 79 s before every push)
 - [x] `tests/parallel.py`: split the long classes in batches (2026-12-28: the last cores sat idle while `Sync` finished its 26 tests alone)
 - [x] No test reads this machine's git config or makes up an identity (2026-12-30: a commit without one passed here and failed only in CI)
+- [x] One fake `gh` and `git` for all tests, linked (2026-12-31: macOS checks each new executable on its first run, 0.25 s against 0.05 s, and every test wrote its own; four classes side by side went from 17 s to 11 s)
 
 ## Docs
 

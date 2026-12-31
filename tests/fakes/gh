@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+import json, os, sys
+args = " ".join(sys.argv[1:])
+with open(os.environ["FAKE_GH_LOG"], "a") as f:
+    f.write(args + "\n")
+flaky = os.environ.get("FAKE_GH_FAIL_ONCE")  # "prefix|marker file": fail the first matching call only
+if flaky:
+    prefix, marker = flaky.split("|")
+    if args.startswith(prefix) and not os.path.exists(marker):
+        open(marker, "w").close()
+        sys.stderr.write('Post "https://api.github.com/graphql": dial tcp 1.2.3.4:443: connect: operation timed out')
+        sys.exit(1)
+with open(os.environ["FAKE_GH_RULES"]) as f:
+    rules = json.load(f)
+for prefix, out, code in rules:
+    if args.startswith(prefix):
+        sys.stdout.write(out)
+        if code:
+            sys.stderr.write(out)
+        sys.exit(code)
+sys.stderr.write("fake gh: no rule for: " + args)
+sys.exit(1)

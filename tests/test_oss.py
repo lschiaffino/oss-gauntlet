@@ -17,30 +17,9 @@ sys.path.insert(0, ROOT)
 from oss_gauntlet import cli  # noqa: E402
 OSS = os.path.join(ROOT, "bin", "oss")
 
-FAKE_GH = textwrap.dedent("""\
-    #!/usr/bin/env python3
-    import json, os, sys
-    args = " ".join(sys.argv[1:])
-    with open(os.environ["FAKE_GH_LOG"], "a") as f:
-        f.write(args + "\\n")
-    flaky = os.environ.get("FAKE_GH_FAIL_ONCE")  # "prefix|marker file": fail the first matching call only
-    if flaky:
-        prefix, marker = flaky.split("|")
-        if args.startswith(prefix) and not os.path.exists(marker):
-            open(marker, "w").close()
-            sys.stderr.write('Post "https://api.github.com/graphql": dial tcp 1.2.3.4:443: connect: operation timed out')
-            sys.exit(1)
-    with open(os.environ["FAKE_GH_RULES"]) as f:
-        rules = json.load(f)
-    for prefix, out, code in rules:
-        if args.startswith(prefix):
-            sys.stdout.write(out)
-            if code:
-                sys.stderr.write(out)
-            sys.exit(code)
-    sys.stderr.write("fake gh: no rule for: " + args)
-    sys.exit(1)
-""")
+# The fake gh and git, linked into each test's PATH and never written there: macOS checks a new executable
+# on its first run, a fifth of a second each time (2026-12-31).
+FAKES = os.path.join(ROOT, "tests", "fakes")
 
 
 def issue(state="OPEN", assignees=(), linked=(), referenced=()):
@@ -89,10 +68,7 @@ class OssTest(unittest.TestCase):
         self.home = self.tmp.name
         bindir = os.path.join(self.home, "fakebin")
         os.makedirs(bindir)
-        gh = os.path.join(bindir, "gh")
-        with open(gh, "w") as f:
-            f.write(FAKE_GH)
-        os.chmod(gh, 0o755)
+        os.symlink(os.path.join(FAKES, "gh"), os.path.join(bindir, "gh"))
         self.rules_path = os.path.join(self.home, "rules.json")
         self.log_path = os.path.join(self.home, "gh.log")
         self.rules([])
@@ -108,9 +84,16 @@ class OssTest(unittest.TestCase):
         with open(self.rules_path, "w") as f:
             json.dump(rules, f)
 
+    def own_gh(self):
+        """Replace the link to the shared fake gh with a copy this test may change; returns its path."""
+        gh = os.path.join(self.home, "fakebin", "gh")
+        os.remove(gh)
+        shutil.copy(os.path.join(FAKES, "gh"), gh)
+        return gh
+
     def gh_waits(self, prefix, other):
         """Make fake gh hold calls that start with prefix until one that starts with other was made too."""
-        gh = os.path.join(self.home, "fakebin", "gh")
+        gh = self.own_gh()
         with open(gh) as f:
             code = f.read()
         with open(gh, "w") as f:
@@ -513,35 +496,12 @@ class ShipGuards(OssTest):
         self.assertEqual((e["status"], e["comment_url"]), ("commented", "https://github.com/o/r/issues/7#issuecomment-1"))
 
 
-FAKE_GIT = textwrap.dedent("""\
-    #!/usr/bin/env python3
-    import os, sys
-    args = " ".join(sys.argv[1:])
-    with open(os.environ["FAKE_GIT_LOG"], "a") as f:
-        f.write(os.getcwd() + ": " + args + "\\n")
-    if args == "remote":
-        print(os.environ.get("FAKE_GIT_REMOTES", "origin").replace(",", "\\n"))
-    if args == "rev-parse --abbrev-ref HEAD":
-        print(os.environ.get("FAKE_GIT_HEAD", "fix/1"))
-    if args.startswith("status --porcelain"):
-        sys.stdout.write(os.environ.get("FAKE_GIT_STATUS", ""))
-    if args.startswith("log --format=%h %an: %s HEAD..FETCH_HEAD"):
-        sys.stdout.write(os.environ.get("FAKE_GIT_FORK_AHEAD", ""))
-    if args.startswith("push") and os.environ.get("FAKE_GIT_PUSH_FAILS"):
-        sys.stderr.write("rejected\\n")
-        sys.exit(1)
-""")
-
-
 class FakeGitTest(OssTest):
     """gh and git both faked: the commands ship runs, in order, and what it records."""
 
     def setUp(self):
         super().setUp()
-        git = os.path.join(self.home, "fakebin", "git")
-        with open(git, "w") as f:
-            f.write(FAKE_GIT)
-        os.chmod(git, 0o755)
+        os.symlink(os.path.join(FAKES, "git"), os.path.join(self.home, "fakebin", "git"))
         self.git_log = os.path.join(self.home, "git.log")
         self.env["FAKE_GIT_LOG"] = self.git_log
         self.clone = os.path.realpath(os.path.join(self.home, "work", "r"))
@@ -2316,7 +2276,7 @@ class Search(OssTest):
         self.assertIn("incomplete: 1 search failed after retrying", r.stdout)
 
     def test_a_rate_limit_is_waited_out(self):
-        fake = os.path.join(self.home, "fakebin", "gh")
+        fake = self.own_gh()
         count = os.path.join(self.home, "limited")
         with open(fake) as f:
             script = f.read()
