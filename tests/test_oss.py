@@ -1748,6 +1748,10 @@ class Sync(OssTest):
         self.assertNotIn("needs follow-up", out)
         self.assertEqual((e["needs_followup"], e["failing_checks"], e["base_failing_checks"]),
                          (False, [], ["legacy", "lint"]))
+        # 2026-12-30: fluentd#5892 showed three red checks on GitHub and sync kept quiet about why
+        self.assertIn("shipped    A (red on main too: legacy, lint)\n", out)
+        self.rules([["pr view A", self.pr("OPEN", base="main"), 0]])
+        self.assertIn("shipped    A\n", self.oss("sync").stdout)  # green again
 
         checks.append({"name": "test", "conclusion": "TIMED_OUT"})
         self.rules([["pr view A", self.pr("OPEN", checks=checks, base="main"), 0],

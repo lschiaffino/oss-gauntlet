@@ -16,7 +16,8 @@
                           the ledger shows its recorded gates, a suite cut off and the state of its clone
   oss sync                skip ready packages whose issue was taken, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
-                          and conflicts with the base branch, naming the files, and showing who
+                          and conflicts with the base branch, naming the files, and showing the
+                          checks that are red on the base branch too, who
                           approved, the labels a person added since our last push and a PR branch
                           someone else pushed to or rebased), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
@@ -1445,6 +1446,7 @@ def sync_pr(e):
         return f"could not read {e['pr_url']}"
     pr = json.loads(r.stdout)
     moved = ""
+    base = pr.get("baseRefName") or e.get("base")
     mark_bots(e["pr_url"], pr["comments"] + pr["reviews"])
     e["complaints"] = complaints(pr["comments"] + pr["reviews"])
     if not e["complaints"]:
@@ -1464,7 +1466,7 @@ def sync_pr(e):
         e["approved_by"] = approvers([c for c in people if c.get("state")])
         new = [c for c in people if (c.get("createdAt") or c.get("submittedAt") or "") > since]
         failing = failing_checks(pr.get("statusCheckRollup"))
-        base = pr.get("baseRefName") or e.get("base")
+        e["base_failing_checks"] = []
         if failing and base:
             on_base = base_failing(e["repo"], base)
             e["base_failing_checks"] = sorted(n for n in failing if n in on_base)
@@ -1519,6 +1521,8 @@ def sync_pr(e):
         flag = " (left the merge queue: " + ", ".join(e["queue_failures"]) + "; maintainers requeue it)"
     elif e["status"] == "shipped" and e.get("auth_waits"):
         flag = " (" + ", ".join(e["auth_waits"]) + " waits for a maintainer to authorize the deploy)"
+    if e["status"] == "shipped" and e.get("base_failing_checks"):
+        flag += f" (red on {base or 'the base branch'} too: {', '.join(e['base_failing_checks'])})"
     if e["status"] == "shipped" and acked(e) and e.get("ack_note") and not e.get("needs_followup"):
         flag += f" (acked: {e['ack_note']})"
     if e["status"] == "shipped" and e.get("approved_by"):
