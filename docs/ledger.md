@@ -59,7 +59,7 @@ Runs may add a free-text `note` by hand (why something stayed `ready`, for examp
 | `followup-ready` | review changes done in the clone and gauntleted again, reply in `followup.md`, not pushed yet | `oss followup <id>` |
 | `merged` | upstream merged the PR | `oss sync` |
 | `closed` | upstream closed it without merge (RULES.md then blocklists the repo for 6 months) | `oss sync` |
-| `skipped` | never shipped: the issue was taken, or the run gave up on it before the gates | `oss skip`, `oss sync` |
+| `skipped` | never shipped: the issue was taken, or the run gave up on it before the gates. `oss add` takes it back as `ready` | `oss skip`, `oss sync` |
 | `dropped` | still red after four gauntlet rounds | set by the run |
 
 ```

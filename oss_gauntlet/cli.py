@@ -24,7 +24,9 @@
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
                           or a package that already exists; prints the clone and branch commands
-  oss add <meta.json>     register a package that passed the gauntlet (status: ready)
+  oss add <meta.json>     register a package that passed the gauntlet (status: ready). One that was
+                          skipped and never published (ex. while a claim waited for a maintainer)
+                          comes back as ready
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
                           Refuses when the clone is not on the package branch, has uncommitted
@@ -738,15 +740,21 @@ def cmd_add(led, path):
         sys.exit(f"meta.json of a {m['type']} is missing {', '.join(missing)}")
     if "score" in m and not isinstance(m["score"], (int, float)):
         sys.exit("meta.json has no score: write the candidate's score from the report table (`oss new` leaves it empty)")
-    if any(e["id"] == m["id"] for e in led["entries"]):
+    old = next((e for e in led["entries"] if e["id"] == m["id"]), None)
+    if old and (old.get("status") != "skipped" or old.get("pr_url")):
         sys.exit(f"{m['id']} is already in the ledger")
     m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))
     signed = m.get("needs_cla") and cla_signed_for(m["repo"])
     if signed:
         m.update(needs_cla=False, cla_signed=signed)
-    led["entries"].append(m)
+    if old:  # 2026-12-31: apache/iceberg-go#3062 was skipped until a maintainer assigned it to us
+        reason = old.get("skip_reason")
+        old.clear()
+        old.update(m)
+    else:
+        led["entries"].append(m)
     save(led)
-    print(f"registered {m['id']} (ready)")
+    print(f"registered {m['id']} (ready)" + (f", it was skipped: {reason}" if old else ""))
     if signed:
         print(f"the CLA is already signed ({signed} in cla_signed): needs_cla cleared, the package can ship")
 

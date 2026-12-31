@@ -104,7 +104,7 @@ oss doctor              check gh scopes, git, claude, the ledger and the skill
 oss status [--all]      list what is in flight (--all: everything) and the open-PR budget
 oss sync                skip ready packages whose issue was taken, refresh shipped PRs,
                         then clean up forks
-oss add <meta.json>     register a package that passed the gauntlet
+oss add <meta.json>     register a package that passed the gauntlet (or take back a skipped one)
 oss show <id>           print a package: commits, diff stat, gauntlet, PR body
 oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up);
                         uploads the screenshots pr.md links as images/<file>

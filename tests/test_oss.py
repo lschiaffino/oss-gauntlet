@@ -240,6 +240,32 @@ class AddAndStatus(OssTest):
         self.assertIn("already in the ledger", r.stderr)
         self.assertEqual(len(self.ledger()["entries"]), 1)
 
+    def test_add_takes_back_a_skipped_package(self):
+        path = self.package("a", title="Old", score=None)
+        self.oss("skip", "a", "waiting for a maintainer")
+        self.oss("add", self.package("b"))
+        with open(path) as f:
+            meta = dict(json.load(f), title="New", score=9)
+        with open(path, "w") as f:
+            json.dump(meta, f)
+        r = self.oss("add", path)
+        self.assertIn("registered a (ready), it was skipped: waiting for a maintainer", r.stdout)
+        a, b = self.ledger()["entries"]
+        self.assertEqual((a["id"], a["status"], a["title"], a["score"]), ("a", "ready", "New", 9))
+        self.assertNotIn("skip_reason", a)
+        self.assertNotIn("skipped_at", a)
+        self.assertEqual(b["id"], "b")
+        self.assertIn("already in the ledger", self.oss("add", path, ok=False).stderr)
+
+    def test_add_refuses_a_skipped_package_that_was_published(self):
+        path = self.package("a")
+        self.oss("add", path)
+        led = self.ledger()
+        led["entries"][0].update(status="skipped", pr_url="https://github.com/o/r/pull/1")
+        with open(os.path.join(self.home, "ledger.json"), "w") as f:
+            json.dump(led, f)
+        self.assertIn("already in the ledger", self.oss("add", path, ok=False).stderr)
+
     def test_add_refuses_meta_without_required_keys(self):
         path = os.path.join(self.home, "meta.json")
         with open(path, "w") as f:
