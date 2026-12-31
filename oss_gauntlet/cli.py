@@ -14,7 +14,8 @@
                           budget (--all: the finished ones too; --json: every entry plus
                           open_prs and max_open, for scripts). A package an interrupted run left out of
                           the ledger shows its recorded gates, a suite cut off and the state of its clone
-  oss sync                skip ready packages whose issue was taken, refresh shipped PRs
+  oss sync                skip ready packages whose issue was taken, say so for one an interrupted
+                          run left out of the ledger, refresh shipped PRs
                           (flagging new comments from people, requested changes, failing checks
                           and conflicts with the base branch, naming the files, and showing the
                           checks that are red on the base branch too, who
@@ -1543,8 +1544,22 @@ def sync_pr(e):
     return f"{e['status']:10} {e['pr_url']}{flag}"
 
 
+def recheck_interrupted(led):
+    """Say when someone else took the issue of a package an interrupted run left out of the ledger.
+    On 2026-12-31 a reboot stopped the run on vshulcz/deja-vu#7116, another PR opened meanwhile, and `sync` and
+    `status` only asked to finish the gauntlet."""
+    for p in unregistered_packages(led):
+        try:
+            err, reason = issue_blocker(package_meta(p["id"]) or {})
+        except ValueError:  # status names a broken meta.json
+            continue
+        if reason and not err:
+            print(f"interrupted {p['id']}: {reason}; drop it with `oss skip {p['id']} \"reason\"`")
+
+
 def cmd_sync(led):
     recheck_ready(led)
+    recheck_interrupted(led)
     shipped = [e for e in led["entries"] if e.get("status") in ("shipped", "followup-ready") and e.get("pr_url")]
     if shipped:
         me()  # asked once here, not once per worker

@@ -2012,6 +2012,23 @@ class SyncRecheck(OssTest):
                          "recheck: issue o/r#3 has a linked PR: https://github.com/o/r/pull/9")
         self.assertIn("skipped_at", entries["referenced"])
 
+    def test_sync_says_when_the_issue_of_an_interrupted_package_was_taken(self):
+        self.write_ledger([])
+        for cid, number in (("taken", 1), ("free", 2), ("offline", 3)):
+            self.package(cid, issue=number)
+        with open(self.package("broken"), "w") as f:
+            f.write("{")
+        os.makedirs(os.path.join(self.home, "contributions", "empty"))
+        self.rules([["api graphql -F owner=o -F name=r -F number=1 ",
+                     issue(linked=[("https://github.com/o/r/pull/9", "OPEN", "someone")]), 0],
+                    ["api graphql -F owner=o -F name=r -F number=2 ", issue(), 0],
+                    ["api graphql -F owner=o -F name=r -F number=3 ", "", 1]])
+        out = self.oss("sync").stdout
+        self.assertEqual([line for line in out.splitlines() if line.startswith("interrupted")],
+                         ["interrupted taken: issue o/r#1 has a linked PR: https://github.com/o/r/pull/9; "
+                          'drop it with `oss skip taken "reason"`'])
+        self.assertEqual(self.ledger()["entries"], [])
+
     def test_sync_ignores_our_own_prs_and_closed_prs(self):
         self.write_ledger([self.ready("a", 1)])
         self.rules([["api graphql", issue(assignees=["Me"], linked=[("https://github.com/o/r/pull/9", "OPEN", "me")],

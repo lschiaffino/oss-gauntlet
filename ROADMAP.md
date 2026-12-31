@@ -166,6 +166,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `policy`: a ban on the co-author trailer has to be about it (2026-12-31: three lines of F3-Nation/f3-nation about other things ended in "blocklist the repo", and it merges our PRs)
 - [x] `suite`: warn when test parts side by side have no worker cap (2026-12-31: three vitest shards of prapaa-ai/agav took every core each, and three tests with short time limits failed)
 - [x] `add`: take back a skipped package (2026-12-31: apache/iceberg-go#3062 was skipped while its claim waited, a maintainer assigned it to us, and the finished package was "already in the ledger")
+- [x] `sync`: say when the issue of an interrupted package was taken (2026-12-31: a reboot stopped the run on vshulcz/deja-vu#7116, someone else opened a PR meanwhile, and `status` only said to finish the gauntlet)
 
 ## Tests
 
