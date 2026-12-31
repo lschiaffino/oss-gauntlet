@@ -209,8 +209,8 @@ REQUIRED = {"pr": ("branch", "base", "clone", "title"), "comment": ("issue", "is
 _me = None
 
 
-def sh(cmd, cwd=None, check=True, capture=True):
-    r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=capture)
+def sh(cmd, cwd=None, check=True, capture=True, input=None):
+    r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=capture, input=input)
     if check and r.returncode != 0:
         sys.exit(f"failed: {' '.join(cmd)}\n{r.stderr if capture else ''}")
     return r.stdout.strip() if capture else ""
@@ -1008,9 +1008,14 @@ def sync_pr_body(e, d):
         print(f"NOTE: could not read the PR body ({r.stderr.strip()[:200]}); left it as it is")
         return
     norm = lambda t: t.replace("\r\n", "\n").strip()
-    if norm(r.stdout) == norm(want):
+    live = norm(r.stdout)
+    blocks = [m[0] for m in BOT_BLOCK_RX.finditer(live)]
+    want = norm(BOT_BLOCK_RX.sub("", norm(want)))
+    if norm(BOT_BLOCK_RX.sub("", live)) == want:
         return
-    editor = body_editor(e["pr_url"])
+    editor, bot = body_editor(e["pr_url"])
+    if bot and not blocks:  # its text is somewhere in ours, and we can't tell where
+        editor = bot
     if editor is None:
         print("NOTE: could not read who edited the PR body last; left it as it is")
         return
@@ -1019,22 +1024,31 @@ def sync_pr_body(e, d):
               f"from the PR into pr.md, add our changes there and run "
               f"gh pr edit {e['pr_url']} --body-file {path}")
         return
-    sh(["gh", "pr", "edit", e["pr_url"], "--body-file", path])
-    print(f"PR body updated from {e['dir']}/pr.md")
+    sh(["gh", "pr", "edit", e["pr_url"], "--body-file", "-"], input="\n\n".join([want, *blocks]) + "\n")
+    print(f"PR body updated from {e['dir']}/pr.md" + (", with the block a bot added to it" if blocks else ""))
+
+
+# The summary CodeRabbit writes into the PR body, between comments of its own.
+BOT_BLOCK_RX = re.compile(r"<!-- This is an auto-generated comment: (?P<what>[^\n]*?) -->.*?"
+                          r"<!-- end of auto-generated comment: (?P=what) -->", re.S)
 
 
 def body_editor(url):
-    """Who edited a PR's body last, or its author when nobody did (2026-12-30: a follow-up put an old pr.md over
-    a paragraph the maintainer of fluent/fluent-plugin-prometheus#292 had added). None when GitHub can't say."""
+    """(the last person who edited a PR's body, or its author; the bot that edited it after them, or None).
+    2026-12-30: a follow-up put an old pr.md over a paragraph the maintainer of
+    fluent/fluent-plugin-prometheus#292 had added. (None, None) when GitHub can't say."""
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)
     if not m:
-        return None
+        return None, None
     r = subprocess.run(["gh", "api", "graphql", "-f",
                         f'query={{repository(owner:"{m[1]}",name:"{m[2]}"){{pullRequest(number:{m[3]})'
-                        "{author{login} editor{login}}}}",
-                        "--jq", ".data.repository.pullRequest | (.editor // .author).login"],
+                        "{author{login} userContentEdits(first:50){nodes{editor{__typename login}}}}}}",
+                        "--jq", '.data.repository.pullRequest as $p | [$p.userContentEdits.nodes[] | .editor // '
+                        '{login: "ghost"}] as $e | ([$e[] | select(.__typename != "Bot") | .login][0] // '
+                        '$p.author.login), ($e[0] // empty | select(.__typename == "Bot") | .login)'],
                        text=True, capture_output=True)
-    return r.stdout.strip() or None if r.returncode == 0 else None
+    names = r.stdout.split() if r.returncode == 0 else []
+    return (names + [None, None])[0], (names + [None, None])[1]
 
 
 def pending_checks(rollup):

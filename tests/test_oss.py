@@ -680,7 +680,7 @@ class ShipFollowup(FakeGitTest):
         self.assertIn("PR body updated", self.oss("ship", "a", "--yes").stdout)
         self.assertEqual([c for c in self.gh_calls() if not c.startswith("api graphql")], [
             "pr view https://github.com/o/r/pull/9 --json body --jq .body",
-            "pr edit https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "pr.md"),
+            "pr edit https://github.com/o/r/pull/9 --body-file -",
             "pr comment https://github.com/o/r/pull/9 --body-file " + os.path.join(d, "followup.md")])
 
     def keeps_their_body(self, editor, code, note):
@@ -696,6 +696,33 @@ class ShipFollowup(FakeGitTest):
 
     def test_followup_keeps_a_pr_body_the_maintainer_edited(self):
         self.keeps_their_body("maintainer\n", 0, "maintainer edited the PR body on GitHub")
+
+    def test_followup_keeps_a_pr_body_a_bot_changed_outside_a_block_of_its_own(self):
+        self.keeps_their_body("me\nsome-bot\n", 0, "some-bot edited the PR body on GitHub")
+
+    def test_followup_updates_the_pr_body_around_the_block_of_a_bot(self):
+        """2026-12-31: CodeRabbit's summary stopped the update of git-pkgs/forge#286, and putting the two together
+        by hand published the body without our text."""
+        block = ("<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n## Summary\n"
+                 "<!-- end of auto-generated comment: release notes by coderabbit.ai -->")
+        e = {"dir": "contributions/a", "pr_url": "https://github.com/o/r/pull/9"}
+
+        def edits(live, pr_md, editor=("me", "coderabbitai")):
+            with open(os.path.join(self.home, "pr.md"), "w") as f:
+                f.write(pr_md)
+            view = subprocess.CompletedProcess([], 0, live, "")
+            with mock.patch.object(cli.subprocess, "run", return_value=view), mock.patch("builtins.print"), \
+                    mock.patch.object(cli, "body_editor", return_value=editor), \
+                    mock.patch.object(cli, "me", return_value="me"), mock.patch.object(cli, "sh") as sh:
+                cli.sync_pr_body(e, self.home)
+            return [c.kwargs["input"] for c in sh.call_args_list]
+
+        live = "Closes #7\r\n\r\nOld.\n\n" + block + "\n"
+        self.assertEqual(edits(live, "Closes #7\n\nNew.\n"), ["Closes #7\n\nNew.\n\n" + block + "\n"])
+        self.assertEqual(edits(live, "Closes #7\n\nNew.\n\n" + block.replace("Summary", "Older")),
+                         ["Closes #7\n\nNew.\n\n" + block + "\n"])
+        self.assertEqual(edits(live, "Closes #7\n\nOld.\n"), [])
+        self.assertEqual(edits(live, "Closes #7\n\nNew.\n", ("maintainer", "coderabbitai")), [])
 
     def test_followup_keeps_the_pr_body_when_its_editor_is_unknown(self):
         self.keeps_their_body("", 1, "could not read who edited the PR body last")

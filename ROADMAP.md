@@ -168,6 +168,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `add`: take back a skipped package (2026-12-31: apache/iceberg-go#3062 was skipped while its claim waited, a maintainer assigned it to us, and the finished package was "already in the ledger")
 - [x] `sync`: say when the issue of an interrupted package was taken (2026-12-31: a reboot stopped the run on vshulcz/deja-vu#7116, someone else opened a PR meanwhile, and `status` only said to finish the gauntlet)
 - [x] `today`: a count per repo for the PRs in our own repos (2026-12-31: 54 of them hid the five opened elsewhere)
+- [x] `ship` of a follow-up: update the PR body around the block a bot wrote in it (2026-12-31: CodeRabbit's summary kept the new `pr.md` of git-pkgs/forge#286 out, and joining the two by hand published the body without our text)
 
 ## Tests
 
