@@ -170,6 +170,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `today`: a count per repo for the PRs in our own repos (2026-12-31: 54 of them hid the five opened elsewhere)
 - [x] `ship` of a follow-up: update the PR body around the block a bot wrote in it (2026-12-31: CodeRabbit's summary kept the new `pr.md` of git-pkgs/forge#286 out, and joining the two by hand published the body without our text)
 - [x] `add`, `followup`: refuse a package whose last suite failed (2026-12-31: the linter of apache/iceberg-go#3071 was gone from `/tmp`, that part ended with exit 127, and the run read only the parts that passed and published)
+- [x] `sync`: show the commits other people added to a merged PR (2026-12-31: the maintainer of git-pkgs/forge#286 fixed a pagination bug in our branch, sync only said "merged", and the run found it with a query by hand)
 
 ## Tests
 

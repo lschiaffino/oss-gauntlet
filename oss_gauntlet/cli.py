@@ -20,7 +20,8 @@
                           and conflicts with the base branch, naming the files, and showing the
                           checks that are red on the base branch too, who
                           approved, the labels a person added since our last push and a PR branch
-                          someone else pushed to or rebased), then clean up forks
+                          someone else pushed to or rebased; for one just merged, the commits other
+                          people added to it), then clean up forks
   oss new <o/r#N> [slug]  start a package: contributions/<id>/ with meta.json (repo, issue, title,
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
@@ -1443,6 +1444,23 @@ def branch_moved(e, pr):
     return ", ".join(sorted(set(others))) + (" rebased it and" if rebased else "") + f" pushed {len(others)} commit(s)"
 
 
+# "Merge branch 'main' into x", and the ones written by hand: "Merge main into x", "chore: merge main"
+BASE_MERGE = re.compile(r"(\w+(\([^)]*\))?: )?merge (remote-tracking |branch |pull request |commit |main\b|master\b|upstream\b)", re.I)
+
+
+def commits_from_others(commits):
+    """["andrew: fix(gitea): read every tag page"]: what other people added to our PR before it was merged. Merges of
+    the base branch and commits by bots don't count. On 2026-12-31 the maintainer of git-pkgs/forge#286 fixed a bug
+    our cold review missed, and `sync` only said "merged"."""
+    found = []
+    for c in commits or []:
+        author = (c.get("authors") or [{}])[0]  # the rest are co-authors
+        who, title = author.get("login") or author.get("name") or "?", c.get("messageHeadline") or ""
+        if who.lower() != me().lower() and not is_bot(who) and not BASE_MERGE.match(title):
+            found.append(f"{who}: {title}")
+    return found
+
+
 def settled_mergeable(url, answer):
     """Whether a PR merges cleanly. GitHub works it out only when someone asks and answers UNKNOWN meanwhile, so
     ask again, twice at most. On 2026-12-26 OpenGigantic/hachi#981 conflicted and only a second sync said so."""
@@ -1482,6 +1500,9 @@ def sync_pr(e):
         del e["complaints"]  # also one an earlier sync took from a bot
     if pr["state"] == "MERGED":
         e.update(status="merged", merged_at=pr.get("mergedAt"))
+        added = commits_from_others(pr.get("commits"))
+        if added:
+            e["added_by_others"] = added
     elif pr["state"] == "CLOSED":
         e.update(status="closed", closed_at=pr.get("closedAt"))
         if not e.get("closed_by"):
@@ -1558,6 +1579,9 @@ def sync_pr(e):
         flag += f" (approved by {', '.join(e['approved_by'])})"
     if e["status"] == "shipped" and e.get("new_labels"):
         flag += " (labeled by " + "; ".join(e["new_labels"]) + ")"
+    if e["status"] == "merged" and e.get("added_by_others"):
+        flag += (f" (others added {len(e['added_by_others'])} commit(s) before the merge: {'; '.join(e['added_by_others'])}"
+                 f"; if ours missed something, record it with oss notes {e['repo']} add)")
     if moved:
         flag += f" (branch moved: {moved}; take fork/{e['branch']} before working in {e['clone']})"
     return f"{e['status']:10} {e['pr_url']}{flag}"

@@ -1537,6 +1537,24 @@ class Sync(OssTest):
         self.assertEqual((a["status"], a["merged_at"]), ("merged", "2026-01-02T00:00:00Z"))
         self.assertEqual((b["status"], b["closed_at"]), ("closed", "2026-01-03T00:00:00Z"))
 
+    def test_sync_shows_the_commits_others_added_to_a_merged_pr(self):
+        # 2026-12-31: the maintainer of git-pkgs/forge#286 fixed a bug in our branch and merged it
+        self.write_ledger([{"id": u, "type": "pr", "repo": "o/" + u, "status": "shipped", "pr_url": u} for u in "AB"])
+        commit = lambda title, *logins: {"messageHeadline": title, "authors": [{"login": n} for n in logins]}
+        ours = [commit("feat: ours", "Me", "claude"), commit("Merge branch 'main' into fix/1", "boss"),
+                commit("Merge main for the security update", "boss"), commit("chore: merge main", "boss"),
+                commit("style: format", "autofix[bot]")]
+        merged = lambda commits: json.dumps({**json.loads(self.pr("MERGED")), "commits": commits})
+        self.rules([["pr view A", merged(ours + [commit("fix: read every page", "boss", "me")]), 0],
+                    ["pr view B", merged(ours), 0], ["api repos/", "", 0]])
+        out = self.oss("sync").stdout
+        self.assertIn("merged     A (others added 1 commit(s) before the merge: boss: fix: read every page; "
+                      "if ours missed something, record it with oss notes o/A add)\n", out)
+        self.assertIn("merged     B\n", out)
+        a, b = self.ledger()["entries"]
+        self.assertEqual(a["added_by_others"], ["boss: fix: read every page"])
+        self.assertNotIn("added_by_others", b)
+
     def test_sync_reads_prs_side_by_side_and_reports_them_in_ledger_order(self):
         self.write_ledger([{"id": u, "type": "pr", "repo": "o/" + u, "status": "shipped", "pr_url": u} for u in "ABCD"])
         # A answers only once D was asked too, so reading them one by one would leave A unread.
