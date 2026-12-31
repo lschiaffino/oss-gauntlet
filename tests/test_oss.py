@@ -911,6 +911,17 @@ class Reproduce(OssTest):
         self.assertIn("has no attribute 'y'", g)
         self.assertIn("Result: pass", g)
 
+    def test_warns_when_parts_share_the_cores_without_a_cap(self):
+        # prapaa-ai/agav, 2026-12-31: three uncapped vitest shards overloaded the machine and failed three tests
+        self.answer(issue_detail())
+        shard = "echo vitest run --shard={}/2"
+        out = self.oss("suite", "a", "--", shard.format(1), ":::", shard.format(2), ":::", "echo tsc").stdout
+        self.assertIn("2 parts start one worker per core each", out)
+        self.assertRegex(out, r"add --maxWorkers=[1-9]\d* to each")
+        capped = shard + " --maxWorkers=2"
+        for parts in ([capped.format(1), ":::", capped.format(2)], [shard.format(1), ":::", "echo tsc"]):
+            self.assertNotIn("one worker per core", self.oss("suite", "a", "--", *parts).stdout)
+
     def test_output_that_is_not_utf8_does_not_crash_it(self):
         # 2026-12-22: a Go test on macOS printed a file name with a \xff byte and the gate died
         r = self.oss("reproduce", "a", "lib.py", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; " + self.TEST)
@@ -3450,6 +3461,22 @@ class Policy(OssTest):
         out = self.run_policy({"AGENTS.md": "No trailing spaces.\nEnd the commit with the Signed-off-by trailer.\n"}).stdout
         self.assertNotIn("no-coauthor-trailer", out)
 
+    def test_a_ban_elsewhere_in_the_line_is_no_ban_on_the_trailer(self):
+        # F3-Nation/f3-nation, 2026-12-31: these three lines ended in "blocklist the repo", and it takes our PRs
+        lines = ("The next close needs a new reminder. A maintainer may finish the work in a new PR and credit "
+                 "the author with a `Co-authored-by` trailer. PRs opened by bots are never reminded or closed.",
+                 "Use when writing markdown (.agents/skills, app AGENTS.md), even if durability is never "
+                 "mentioned.",
+                 "Follow the [write rules](../AGENTS.md#writing) (signature, never resolving threads).")
+        for line in lines:
+            out = self.run_policy({"AGENTS.md": line + "\n"}).stdout
+            self.assertNotIn("no-coauthor-trailer", out, line)
+            self.assertNotIn("no-ai-attribution", out, line)
+            self.assertNotIn("oss blocklist add", out, line)
+        for line in ("Keep commits small. Never add trailers. That includes Co-Authored-By.",
+                     "Agents must not add a signature to commits."):
+            self.assertIn("oss blocklist add o/r", self.run_policy({"AGENTS.md": line + "\n"}).stdout, line)
+
     def test_reads_workflows_only_for_actions_that_auto_close_ai_prs(self):
         out = self.run_policy({}, workflows={
             "anti-slop.yml": "jobs:\n  a:\n    steps:\n      - uses: peakoss/anti-slop@v0.4.0\n",
@@ -3461,22 +3488,6 @@ class Policy(OssTest):
         self.assertNotIn("ci.yml", out.split("\n", 1)[1])
         self.assertNotIn("notes.txt", out)
         self.assertIn("the repo screens out AI-written PRs", out)
-    def test_a_ban_elsewhere_in_the_line_is_no_ban_on_the_trailer(self):
-        # F3-Nation/f3-nation, 2026-12-31: these three lines ended in "blocklist the repo", and it takes our PRs
-        lines = ("The next close needs a new reminder. A maintainer may finish the work in a new PR and credit "
-                               "the author with a `Co-authored-by` trailer. PRs opened by bots are never reminded or closed.",
-                 "Use when writing markdown (.agents/skills, app AGENTS.md), even if durability is never "
-                                    "mentioned.",
-                 "Follow the [write rules](../AGENTS.md#writing) (signature, never resolving threads).")
-        for line in lines:
-            out = self.run_policy({"AGENTS.md": line + "\n"}).stdout
-            self.assertNotIn("no-coauthor-trailer", out, line)
-            self.assertNotIn("no-ai-attribution", out, line)
-            self.assertNotIn("oss blocklist add", out, line)
-        for line in ("Keep commits small. Never add trailers. That includes Co-Authored-By.",
-                     "Agents must not add a signature to commits."):
-            self.assertIn("oss blocklist add o/r", self.run_policy({"AGENTS.md": line + "\n"}).stdout, line)
-
 
     def test_reads_policy_pages_in_a_docs_site_too(self):
         # actualbudget/actual, 2026-12-20: the AI policy lives in the docs package, not at the root

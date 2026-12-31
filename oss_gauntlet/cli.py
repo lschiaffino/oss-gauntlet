@@ -65,7 +65,8 @@
                           its src/ in a package the diff doesn't touch) is named with its fix, and a
                           failure on a busy machine says how high the load went
                           Commands separated by ::: run at the same time (test shards, lint, typecheck):
-                          each one's exit code and output tail are recorded, and one failure fails the suite
+                          each one's exit code and output tail are recorded, and one failure fails the suite.
+                          Says so when two or more vitest or jest parts have no --maxWorkers
   oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
                           clean on the PR branch and commits the fork's branch doesn't have yet
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
@@ -2672,7 +2673,6 @@ def fetch_policy_files(owner, name, files, alias):
     return [(f, text) for f, text in blobs if text is not None]
 
 
-def policy_findings(texts, linked=()):
 def bans_coauthor(line):
     """True when a ban is about the co-author trailer: in the sentence that names it, or in the one before
     ("Never add trailers. That includes Co-Authored-By."). In a one-line paragraph the ban is often about something
@@ -2683,6 +2683,7 @@ def bans_coauthor(line):
                if re.search(r"co-?authored-?by|trailers?\b", part, re.I))
 
 
+def policy_findings(texts, linked=()):
     """[(rule, source, line_no, line)] for every line of every file that trips a POLICY_RULE.
     Workflow files are only read for actions that auto-close AI PRs (rule ai-autoclose). An AI rule tripped by a
     README line that isn't about contributing, nor under a heading that is, comes back as product-mention, and so
@@ -2699,9 +2700,9 @@ def bans_coauthor(line):
                 hits = ["ai-autoclose"] if AUTOCLOSE_RX.search(line) else []
             else:
                 hits = [rule for rule, rx in POLICY_RULES if rx.search(line)]
-            if "human-approval" in hits and not AGENT_FILE_RX.search(source):
             if "no-coauthor-trailer" in hits and not bans_coauthor(line):
                 hits.remove("no-coauthor-trailer")
+            if "human-approval" in hits and not AGENT_FILE_RX.search(source):
                 hits.remove("human-approval")  # there it is the issue or the maintainer that must agree first
             if "cla" in hits and NO_CLA_RX.search(line):
                 hits[hits.index("cla")] = "no-cla"
@@ -3784,6 +3785,17 @@ def suite_digest(out, parts):
     return "\n".join(digest)
 
 
+WORKER_POOL_RX = re.compile(r"\b(vitest|jest)\b")
+WORKER_CAP_RX = re.compile(r"--(maxWorkers|max-workers|poolOptions)|--runInBand|(^|\s)-(i|w)\b", re.I)
+
+
+def uncapped_pools(parts):
+    """The parts that start one worker per core each. Three shards of prapaa-ai/agav side by side failed three tests
+    with short time limits on 2026-12-31, and the same suite in one process passed in the same time."""
+    pools = [p for p in parts if WORKER_POOL_RX.search(p) and not WORKER_CAP_RX.search(p)]
+    return pools if len(pools) > 1 else []
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
@@ -3819,6 +3831,10 @@ def cmd_suite(args):
             sys.exit(usage)
         parts = [p[0] if len(p) == 1 else shlex.join(p) for p in parts]
         cmd = [sys.executable, "-c", PARTS_RUNNER, *parts]
+        if pools := uncapped_pools(parts):
+            print(f"{len(pools)} parts start one worker per core each, which can fail tests with short time limits: "
+                  f"add --maxWorkers={max(1, (os.cpu_count() or 1) // len(pools))} to each, or run them as one part",
+                  flush=True)
     shown = " ::: ".join(parts) if parts else cmd[0] if len(cmd) == 1 else shlex.join(cmd)
     started = time.time()
     taken, checks, unreadable = None, 0, 0
