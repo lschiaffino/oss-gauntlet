@@ -911,17 +911,6 @@ class Reproduce(OssTest):
         self.assertIn("has no attribute 'y'", g)
         self.assertIn("Result: pass", g)
 
-    def test_warns_when_parts_share_the_cores_without_a_cap(self):
-        # prapaa-ai/agav, 2026-12-31: three uncapped vitest shards overloaded the machine and failed three tests
-        self.answer(issue_detail())
-        shard = "echo vitest run --shard={}/2"
-        out = self.oss("suite", "a", "--", shard.format(1), ":::", shard.format(2), ":::", "echo tsc").stdout
-        self.assertIn("2 parts start one worker per core each", out)
-        self.assertRegex(out, r"add --maxWorkers=[1-9]\d* to each")
-        capped = shard + " --maxWorkers=2"
-        for parts in ([capped.format(1), ":::", capped.format(2)], [shard.format(1), ":::", "echo tsc"]):
-            self.assertNotIn("one worker per core", self.oss("suite", "a", "--", *parts).stdout)
-
     def test_output_that_is_not_utf8_does_not_crash_it(self):
         # 2026-12-22: a Go test on macOS printed a file name with a \xff byte and the gate died
         r = self.oss("reproduce", "a", "lib.py", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; " + self.TEST)
@@ -1259,6 +1248,17 @@ class Suite(OssTest):
         self.assertIn("Result: exit 0, pass", g)
         self.assertRegex(g, r"Issue o/r#7 rechecked [1-9]\d* times")
         self.assertIn("12 passed", self.read(os.path.join(self.home, "contributions", "a", "suite.log")))
+
+    def test_warns_when_parts_share_the_cores_without_a_cap(self):
+        # prapaa-ai/agav, 2026-12-31: three uncapped vitest shards overloaded the machine and failed three tests
+        self.answer(issue_detail())
+        shard = "echo vitest run --shard={}/2"
+        out = self.oss("suite", "a", "--", shard.format(1), ":::", shard.format(2), ":::", "echo tsc").stdout
+        self.assertIn("2 parts start one worker per core each", out)
+        self.assertRegex(out, r"add --maxWorkers=[1-9]\d* to each")
+        capped = shard + " --maxWorkers=2"
+        for parts in ([capped.format(1), ":::", capped.format(2)], [shard.format(1), ":::", "echo tsc"]):
+            self.assertNotIn("one worker per core", self.oss("suite", "a", "--", *parts).stdout)
 
     def test_output_that_is_not_utf8_does_not_crash_it(self):
         self.answer(issue_detail())
