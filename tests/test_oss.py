@@ -2919,6 +2919,38 @@ class Followup(OssTest):
         self.assertIn("a followup-ready: 1 new commit(s)", self.oss("followup", "a").stdout)
         self.assertEqual(self.ledger()["entries"][0]["status"], "followup-ready")
 
+    def test_followup_and_add_refuse_a_red_suite(self):
+        """2026-12-31: one part of apache/iceberg-go#3071's suite could not run (exit 127) and it was published."""
+        clone = self.setup_shipped()
+        with open(os.path.join(clone, "lib.py"), "a") as f:
+            f.write("# review\n")
+        self.git("commit", "-q", "-am", "Address review", "--author=Me <me@example.com>", cwd=clone)
+        gates = os.path.join(self.home, "contributions", "a", "gauntlet.md")
+        self.oss("suite", "a", "--", "true", ":::", "no-such-linter run", ok=False)
+        err = self.oss("followup", "a", ok=False).stderr
+        self.assertIn("the last suite in gauntlet.md failed (exit 127): `no-such-linter run` (exit 127)", err)
+        self.assertEqual(self.ledger()["entries"][0]["status"], "shipped")
+        self.assertIn("the only option here is --red", self.oss("followup", "a", "--red", ok=False).stderr)
+        self.assertIsNotNone(cli.red_suite(os.path.dirname(gates)))
+
+        with open(gates) as f:
+            red = f.read()
+        with open(gates, "a") as f:
+            f.write("\n## Baseline (oss baseline, 2026-12-31 20:00 UTC)\n\n- `t`: exit 1, fails on the base too\n")
+        self.assertIsNone(cli.red_suite(os.path.dirname(gates)))
+        with open(gates, "w") as f:
+            f.write(red)
+        self.oss("suite", "a", "--", "true")
+        self.assertIsNone(cli.red_suite(os.path.dirname(gates)))
+
+        meta = self.package("b")
+        with open(os.path.join(os.path.dirname(meta), "gauntlet.md"), "w") as f:
+            f.write(red)
+        self.assertIn("the last suite in gauntlet.md failed", self.oss("add", meta, ok=False).stderr)
+        self.oss("add", meta, "--red", "the linter is not in this repo's CI")
+        with open(os.path.join(os.path.dirname(meta), "gauntlet.md")) as f:
+            self.assertIn("Published with a red suite: the linter is not in this repo's CI", f.read())
+
     def test_reproduce_followup_puts_the_fix_back_to_what_the_pr_has(self):
         """2026-12-30: the file that git-pkgs/forge#286 adds does not exist on the base, so there every test failed."""
         clone = self.setup_shipped()

@@ -25,9 +25,11 @@
                           base branch, clone path, branch fix/<N>-<slug>) and an empty
                           gauntlet.md, before gate 1. Refuses a closed or taken issue, a pull request
                           or a package that already exists; prints the clone and branch commands
-  oss add <meta.json>     register a package that passed the gauntlet (status: ready). One that was
+  oss add <meta.json> [--red "why"]
+                          register a package that passed the gauntlet (status: ready). One that was
                           skipped and never published (ex. while a claim waited for a maintainer)
-                          comes back as ready
+                          comes back as ready. Refuses when the last suite in gauntlet.md failed and
+                          no baseline came after it; --red "why" explains one that is fine
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
                           Refuses when the clone is not on the package branch, has uncommitted
@@ -70,8 +72,10 @@
                           Commands separated by ::: run at the same time (test shards, lint, typecheck):
                           each one's exit code and output tail are recorded, and one failure fails the suite.
                           Says so when two or more vitest or jest parts have no --maxWorkers
-  oss followup <id>       mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
-                          clean on the PR branch and commits the fork's branch doesn't have yet
+  oss followup <id> [--red "why"]
+                          mark a shipped PR's follow-up ready to ship: needs followup.md, the clone
+                          clean on the PR branch and commits the fork's branch doesn't have yet.
+                          Refuses a red suite like add, and takes --red "why" too
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
                           straight as skipped)
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
@@ -728,7 +732,7 @@ def cmd_new(ref, slug=None):
         print(f"  git -C {clone} checkout -b {branch} origin/{base}")
 
 
-def cmd_add(led, path):
+def cmd_add(led, path, red=None):
     with open(path) as f:
         m = json.load(f)
     missing = [k for k in ("id", "type", "repo") if not m.get(k)]
@@ -744,6 +748,7 @@ def cmd_add(led, path):
     old = next((e for e in led["entries"] if e["id"] == m["id"]), None)
     if old and (old.get("status") != "skipped" or old.get("pr_url")):
         sys.exit(f"{m['id']} is already in the ledger")
+    stop_on_red_suite(os.path.dirname(os.path.abspath(path)), red)
     m.update(status="ready", created_at=now(), dir=os.path.relpath(os.path.dirname(os.path.abspath(path)), HOME))
     signed = m.get("needs_cla") and cla_signed_for(m["repo"])
     if signed:
@@ -3951,7 +3956,50 @@ def cmd_suite(args):
         sys.exit(code if 0 < code < 256 else 1)
 
 
-def cmd_followup(led, cid):
+GATE_RX = re.compile(r"^## (Gate 2 - Suite|Baseline) \(oss .*?(?=^## |\Z)", re.M | re.S)
+
+
+def red_suite(d):
+    """Why the last suite in a package's gauntlet.md stops it, or None: it failed and no `oss baseline` after it
+    looked at the failures. 2026-12-31: the linter of apache/iceberg-go#3071 was gone from /tmp, its part of the
+    suite ended with exit 127, and the run read the other two parts and published."""
+    try:
+        with open(os.path.join(d, "gauntlet.md"), errors="replace") as f:
+            runs = [m for m in GATE_RX.finditer(f.read())]
+    except OSError:
+        return None
+    if not runs or runs[-1][1] == "Baseline":
+        return None
+    result = re.findall(r"^Result: exit (-?\d+), fail$", runs[-1][0], re.M)
+    if not result:
+        return None
+    parts = [f"`{p}` (exit {code})" for code, p in re.findall(r"^== part exit (-?\d+): (.*)$", runs[-1][0], re.M)
+             if code != "0"]
+    return f"the last suite in gauntlet.md failed (exit {result[-1]})" + (f": {', '.join(parts)}" if parts else "")
+
+
+def red_reason(args):
+    """The text of `--red "why"`, or None."""
+    if not args:
+        return None
+    if len(args) != 2 or args[0] != "--red" or not args[1].strip():
+        sys.exit('the only option here is --red "why the red suite is fine"')
+    return args[1].strip()
+
+
+def stop_on_red_suite(d, red):
+    """Exit when the last suite failed, unless `--red "why"` explains it; the reason goes to gauntlet.md."""
+    problem = red_suite(d)
+    if not problem:
+        return
+    if not red:
+        sys.exit(f"{problem}. Run what failed again with `oss suite`, compare it with the base with `oss baseline`, "
+                 'or say why it is fine with --red "why"')
+    with open(os.path.join(d, "gauntlet.md"), "a") as f:
+        f.write(f"\nPublished with a red suite: {red}\n")
+
+
+def cmd_followup(led, cid, red=None):
     """Mark a shipped PR's follow-up as ready to publish, once the work is really there: followup.md
     written, the clone clean on the PR branch and at least one commit the fork's branch doesn't have.
     Until 2026-12-23 runs set the status by editing ledger.json by hand."""
@@ -3974,6 +4022,7 @@ def cmd_followup(led, cid):
         sys.exit(f"no fork/{e['branch']} in {e['clone']}: can't tell what the PR already has")
     if int(r.stdout.strip() or 0) == 0:
         sys.exit(f"{e['clone']} has no commit the PR doesn't have yet: nothing to follow up with")
+    stop_on_red_suite(os.path.join(HOME, e["dir"]), red)
     e["status"] = "followup-ready"
     save(led)
     print(f"{cid} followup-ready: {r.stdout.strip()} new commit(s); publish with oss ship {cid}")
@@ -4026,7 +4075,7 @@ def main(argv):
     elif c == "new" and len(a) > 1:
         cmd_new(a[1], a[2] if len(a) > 2 else None)
     elif c == "add" and len(a) > 1:
-        cmd_add(led, a[1])
+        cmd_add(led, a[1], red_reason(a[2:]))
     elif c == "show" and len(a) > 1:
         cmd_show(led, a[1])
     elif c == "ship" and len(a) > 1:
@@ -4062,7 +4111,7 @@ def main(argv):
     elif c == "suite":
         cmd_suite(a[1:])
     elif c == "followup" and len(a) > 1:
-        cmd_followup(led, a[1])
+        cmd_followup(led, a[1], red_reason(a[2:]))
     elif c == "skip" and len(a) > 2:
         cmd_skip(led, a[1], a[2])
     else:
