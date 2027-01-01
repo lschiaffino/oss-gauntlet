@@ -30,7 +30,8 @@
                           register a package that passed the gauntlet (status: ready). One that was
                           skipped and never published (ex. while a claim waited for a maintainer)
                           comes back as ready. Refuses when the last suite in gauntlet.md failed and
-                          no baseline came after it; --red "why" explains one that is fine
+                          no baseline after it clears every test it names; --red "why" explains
+                          one that is fine
   oss show <id>           print a package: commits, diff stat, gauntlet, PR body
   oss ship <id> [--yes]   PUBLISH: fork, push and open the PR (or post the comment / follow-up).
                           Refuses when the clone is not on the package branch, has uncommitted
@@ -3942,6 +3943,15 @@ def uncapped_pools(parts):
     return pools if len(pools) > 1 else []
 
 
+# The summary lines of go test (subtests are indented and left out) and pytest.
+FAILED_RX = re.compile(r"^(?:--- FAIL: (\S+)|FAILED (\S+::.+?)(?= - |$))", re.M)
+
+
+def failed_tests(out):
+    """The tests a suite's output names as failed, each once. Empty for a runner we don't read."""
+    return list(dict.fromkeys(a or b.rstrip() for a, b in FAILED_RX.findall(out)))
+
+
 def cmd_suite(args):
     """Gate 2 with an eye on the issue: run the suite in the background of this process and recheck the issue
     every OSS_SUITE_RECHECK seconds; stop early when someone else takes it. On 2026-12-21
@@ -4030,6 +4040,9 @@ def cmd_suite(args):
     else:
         block += ["", "```", suite_digest(out, parts), "```", "",
                   f"Result: exit {code}, {'pass' if code == 0 else 'fail'}", ""]
+        failed = failed_tests(out) if code else []
+        if failed:
+            block[-2:-2] = [f"Failed tests: {', '.join(f'`{t}`' for t in failed)}", ""]
         hints = setup_hints(out) if code else []
         if code and load_peak > float(os.environ.get("OSS_SUITE_LOAD", "1.5")):
             hints.append(f"the machine was busy (load up to {load_peak:.1f} per core), which fails tests with short "
@@ -4048,6 +4061,8 @@ def cmd_suite(args):
         print(f"stopped after {elapsed}: {ref} was taken: {'; '.join(taken)}")
         sys.exit(3)
     print(suite_digest(out, parts))
+    if failed:
+        print(f"{len(failed)} failed: {', '.join(failed)}")
     for h in hints:
         print(f"probably setup, not the change: {h}")
     print(f"suite exit {code} after {elapsed}; appended to contributions/{cid}/gauntlet.md")
@@ -4058,17 +4073,33 @@ def cmd_suite(args):
 GATE_RX = re.compile(r"^## (Gate 2 - Suite|Baseline) \(oss .*?(?=^## |\Z)", re.M | re.S)
 
 
+def not_in_baseline(suite, baselines):
+    """The failed tests a suite block names that no baseline block after it cleared. A baseline takes a name, a
+    file or a pattern, so either one may contain the other."""
+    line = re.search(r"^Failed tests: (.*)$", suite, re.M)
+    failed = re.findall(r"`([^`]+)`", line[1]) if line else []
+    cleared = [t for b in baselines for t, verdict in re.findall(r"^- `(.+?)`: exit -?\d+, (.*)$", b, re.M)
+               if "the branch broke it" not in verdict]
+    return [f for f in failed
+            if not any(t in f or f.split("::")[-1].split("[")[0] in t for t in cleared)]
+
+
 def red_suite(d):
     """Why the last suite in a package's gauntlet.md stops it, or None: it failed and no `oss baseline` after it
-    looked at the failures. 2026-12-31: the linter of apache/iceberg-go#3071 was gone from /tmp, its part of the
+    looked at the failures. A baseline that leaves out some of the failed tests is not enough: on 2027-01-01
+    stackshy/cloudemu#2824 went out with three of its five failures compared and named in the PR. 2026-12-31: the linter of apache/iceberg-go#3071 was gone from /tmp, its part of the
     suite ended with exit 127, and the run read the other two parts and published."""
     try:
         with open(os.path.join(d, "gauntlet.md"), errors="replace") as f:
             runs = [m for m in GATE_RX.finditer(f.read())]
     except OSError:
         return None
-    if not runs or runs[-1][1] == "Baseline":
+    last = max((i for i, m in enumerate(runs) if m[1] != "Baseline"), default=None)
+    if last is None:
         return None
+    if last < len(runs) - 1:
+        left = not_in_baseline(runs[last][0], [m[0] for m in runs[last + 1:]])
+        return f"`oss baseline` did not clear every test that failed in the last suite: {', '.join(left)}" if left else None
     result = re.findall(r"^Result: exit (-?\d+), fail$", runs[-1][0], re.M)
     if not result:
         return None

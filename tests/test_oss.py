@@ -3048,6 +3048,29 @@ class Followup(OssTest):
         with open(os.path.join(os.path.dirname(meta), "gauntlet.md")) as f:
             self.assertIn("Published with a red suite: the linter is not in this repo's CI", f.read())
 
+    def test_a_baseline_has_to_clear_every_test_the_suite_names(self):
+        """2027-01-01: stackshy/cloudemu#2824 was published with two failures nobody had compared with the base."""
+        self.setup_shipped()
+        d = os.path.join(self.home, "contributions", "a")
+        gates = os.path.join(d, "gauntlet.md")
+        fails = ("--- FAIL: TestOne (0.01s)\n    --- FAIL: TestOne/sub (0.00s)\n--- FAIL: TestTwo (0.00s)\n"
+                 "FAILED tests/t_a.py::C::test_p[x y] - boom\nFAILED tests/t_a.py::C::test_p[x y] - boom\nFAIL\n")
+        r = self.oss("suite", "a", "--", f"printf %s {shlex.quote(fails)}; exit 1", ok=False)
+        self.assertIn("3 failed: TestOne, TestTwo, tests/t_a.py::C::test_p[x y]", r.stdout)
+        with open(gates) as f:
+            self.assertIn("Failed tests: `TestOne`, `TestTwo`, `tests/t_a.py::C::test_p[x y]`\n", f.read())
+
+        def baseline(test, verdict="fails on the base too: pre-existing"):
+            with open(gates, "a") as f:
+                f.write(f"\n## Baseline (oss baseline, 2027-01-01 20:00 UTC)\n\n- `{test}`: exit 1, {verdict}\n")
+        baseline("TestOne")
+        self.assertIn("did not clear every test that failed in the last suite: TestTwo, tests/t_a.py", cli.red_suite(d))
+        baseline("TestTwo", "passes on the base: the branch broke it")
+        baseline("tests/t_a.py")
+        self.assertTrue(cli.red_suite(d).endswith("last suite: TestTwo"))
+        baseline("TestTwo|TestThree")
+        self.assertIsNone(cli.red_suite(d))
+
     def test_reproduce_followup_puts_the_fix_back_to_what_the_pr_has(self):
         """2026-12-30: the file that git-pkgs/forge#286 adds does not exist on the base, so there every test failed."""
         clone = self.setup_shipped()

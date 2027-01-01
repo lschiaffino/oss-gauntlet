@@ -173,6 +173,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `sync`: show the commits other people added to a merged PR (2026-12-31: the maintainer of git-pkgs/forge#286 fixed a pagination bug in our branch, sync only said "merged", and the run found it with a query by hand)
 - [x] `review`: what people wrote on a PR, the comments on the code included (2027-01-01: prapaa-ai/agav#1567 got a review with six of them, sync only named the reviewer, and the run read them with two API calls by hand)
 - [x] `ship --yes`: print the gates and their results, not the test output (2027-01-01: the follow-up of prapaa-ai/agav#1567 printed 300 lines of old suite logs before the link)
+- [x] `add`, `followup`: a baseline has to cover every test the last suite names as failed (2027-01-01: stackshy/cloudemu#2824 went out with three of its five failures compared, and its PR named only those)
 
 ## Tests
 
