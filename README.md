@@ -108,6 +108,7 @@ oss add <meta.json>     register a package that passed the gauntlet (or take bac
 oss show <id>           print a package: commits, diff stat, gauntlet, PR body
 oss ship <id> [--yes]   fork, push and open the PR (or post the comment / follow-up);
                         uploads the screenshots pr.md links as images/<file>
+oss review <id> [--all] what people wrote on a PR since our last push: comments, reviews, open threads
 oss skip <id> "reason"  drop a package and record why
 oss cleanup             delete forks of repos where nothing of ours is still open
 oss cleanup --builds [--yes]

@@ -2001,6 +2001,75 @@ class Sync(OssTest):
         self.assertNotIn("acked_at", self.ledger()["entries"][0])
 
 
+class Review(OssTest):
+    def setUp(self):
+        super().setUp()
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "shipped",
+                            "pr_url": "https://github.com/o/r/pull/9", "dir": "contributions/a",
+                            "shipped_at": "2026-12-01T10:00:00Z", "last_push": "2026-12-20T10:00:00Z"}])
+
+    def answer(self, comments=(), reviews=(), threads=()):
+        nodes = lambda items: {"nodes": list(items)}
+        self.rules([["api graphql", json.dumps({"data": {"resource": {
+            "comments": nodes(comments), "reviews": nodes(reviews), "reviewThreads": nodes(threads)}}}), 0]])
+
+    def said(self, body, login="ana", at="2026-12-21T10:00:00Z", kind="User", **more):
+        return {"author": {"__typename": kind, "login": login}, "createdAt": at, "body": body, **more}
+
+    def thread(self, *comments, resolved=False, outdated=False, line=12, original=10):
+        return {"isResolved": resolved, "isOutdated": outdated, "path": "src/a.ts", "line": line,
+                "originalLine": original, "comments": {"nodes": list(comments)}}
+
+    def test_prints_comments_reviews_and_threads_with_their_line(self):
+        self.answer(comments=[self.said("Nice.")],
+                    reviews=[self.said("Two things.\nSee below.", state="CHANGES_REQUESTED"),
+                             self.said("", state="COMMENTED"), self.said("", login="bo", state="APPROVED")],
+                    threads=[self.thread(self.said("Why?", at="2026-12-19T10:00:00Z"), self.said("Ours.", login="me"),
+                                         self.said("Then rename it.")),
+                             self.thread(self.said("Gone."), outdated=True, line=None)])
+        out = self.oss("review", "a").stdout
+        self.assertIn("comment, ana 2026-12-21T10:00:00Z\n  Nice.\n", out)
+        self.assertIn("review changes requested, ana 2026-12-21T10:00:00Z\n  Two things.\n  See below.\n", out)
+        self.assertIn("review approved, bo ", out)
+        self.assertNotIn("review commented", out)
+        self.assertIn("src/a.ts:12, ana 2026-12-19T10:00:00Z\n  Why?", out)  # the start of a live thread stays
+        self.assertIn("  Ours.", out)
+        self.assertIn("  Then rename it.", out)
+        self.assertIn("src/a.ts:10 (outdated), ana ", out)
+
+    def test_hides_what_is_old_ours_resolved_or_from_a_bot(self):
+        old = "2026-12-19T10:00:00Z"
+        self.answer(comments=[self.said("Before.", at=old), self.said("Mine.", login="me"),
+                              self.said("Report.", login="some-app", kind="Bot"), self.said("Lint.", login="codecov")],
+                    reviews=[self.said("Old review.", at=old, state="COMMENTED")],
+                    threads=[self.thread(self.said("Settled."), resolved=True), self.thread(self.said("Early.", at=old))])
+        self.assertEqual(self.oss("review", "a").stdout,
+                         "nothing from a person since our last push or ack (--all: older ones)\n")
+        out = self.oss("review", "a", "--all").stdout
+        for shown in ("Before.", "Old review.", "src/a.ts:12 (resolved), ana", "Settled.", "Early."):
+            self.assertIn(shown, out)
+        for hidden in ("Mine.", "Report.", "Lint."):
+            self.assertNotIn(hidden, out)
+
+    def test_an_ack_hides_what_it_covered(self):
+        e = self.ledger()["entries"][0]
+        self.write_ledger([dict(e, acked_at="2026-12-22T10:00:00Z")])
+        self.answer(comments=[self.said("Read already.")])
+        self.assertIn("nothing from a person", self.oss("review", "a").stdout)
+
+    def test_drops_terminal_escapes(self):
+        self.answer(comments=[self.said("a\x1b[31mb\r\n\tc")])
+        self.assertIn("  a[31mb\n  \tc\n", self.oss("review", "a").stdout)
+
+    def test_fails_when_github_does_or_there_is_no_pr(self):
+        self.rules([["api graphql", "HTTP 502", 1]])
+        self.assertIn("could not read https://github.com/o/r/pull/9: HTTP 502", self.oss("review", "a", ok=False).stderr)
+        self.rules([["api graphql", json.dumps({"data": {"resource": None}}), 0]])
+        self.assertIn("could not read", self.oss("review", "a", ok=False).stderr)
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/r", "status": "ready", "dir": "contributions/a"}])
+        self.assertIn("a has no PR", self.oss("review", "a", ok=False).stderr)
+
+
 class SyncRecheck(OssTest):
     def ready(self, cid, number, **kw):
         return {"id": cid, "type": "pr", "repo": "o/r", "status": "ready", "issue": number,

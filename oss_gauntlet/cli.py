@@ -79,6 +79,8 @@
                           Refuses a red suite like add, and takes --red "why" too
   oss skip <id> "reason"  drop a package and record why (one only `oss new` made is registered
                           straight as skipped)
+  oss review <id> [--all] what people wrote on a shipped PR since our last push or ack: comments, reviews
+                          and the open threads on the code, each with its file and line. --all: older ones too
   oss ack <id> ["note"]   the current follow-up flag of a shipped PR was read and needs nothing
                           (ex. a comment that asks for no change, a known red check): sync stops
                           flagging those comments and checks, shows the note instead, and flags
@@ -187,6 +189,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -1380,6 +1383,69 @@ def labels_from_people(url, labels, since):
 def acked(e):
     """An ack covers the PR as it was when acked: a later push of ours ends it."""
     return bool(e.get("acked_at")) and e["acked_at"] >= e.get("last_push", e.get("shipped_at", ""))
+
+
+REVIEW_QUERY = """query($url: URI!) {
+  resource(url: $url) {
+    ... on PullRequest {
+      comments(last: 100) { nodes { author { __typename login } createdAt body } }
+      reviews(last: 100) { nodes { author { __typename login } createdAt: submittedAt state body } }
+      reviewThreads(last: 100) { nodes { isResolved isOutdated path line originalLine
+        comments(last: 50) { nodes { author { __typename login } createdAt body } } } }
+    }
+  }
+}"""
+
+
+def cmd_review(led, cid, everything=False):
+    """Print what people wrote on a PR. `gh pr view` leaves out the comments on the code, which is where a
+    review says what to change (2027-01-01: prapaa-ai/agav#1567 had six, read with an API call by hand)."""
+    e = find(led, cid)
+    if not e.get("pr_url"):
+        sys.exit(f"{cid} has no PR")
+    r = subprocess.run(["gh", "api", "graphql", "-F", f"url={e['pr_url']}", "-f", f"query={REVIEW_QUERY}"],
+                       text=True, capture_output=True)
+    try:
+        pr = json.loads(r.stdout)["data"]["resource"] if r.returncode == 0 else None
+        comments, reviews, threads = (pr[k]["nodes"] for k in ("comments", "reviews", "reviewThreads"))
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"could not read {e['pr_url']}: {(r.stderr or r.stdout).strip()[:300]}")
+    since = "" if everything else max(e.get("last_push", e.get("shipped_at", "")), e.get("acked_at", ""))
+
+    def person(c):
+        a = c.get("author") or {}
+        return a.get("__typename") != "Bot" and not is_bot(a.get("login")) and a.get("login") != me()
+
+    def show(where, c):
+        # the text comes from strangers: no escape sequences for the terminal
+        body = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", c["body"]).strip()
+        print(f"{where}, {(c.get('author') or {}).get('login') or '?'} {c['createdAt']}\n"
+              + textwrap.indent(body, "  ") + "\n")
+
+    new = lambda c: person(c) and (c.get("createdAt") or "") > since
+    found = 0
+    for c in comments:
+        if new(c):
+            found += 1
+            show("comment", c)
+    for c in reviews:
+        # a review that only holds comments on the code has no text of its own
+        if new(c) and (c["body"].strip() or c["state"] != "COMMENTED"):
+            found += 1
+            show(f"review {c['state'].lower().replace('_', ' ')}", c)
+    for t in threads:
+        said = t["comments"]["nodes"]
+        if (t["isResolved"] and not everything) or not any(new(c) for c in said):
+            continue
+        found += 1
+        line = t.get("line") or t.get("originalLine")
+        where = t["path"] + (f":{line}" if line else "")
+        where += " (outdated)" if t["isOutdated"] else ""
+        where += " (resolved)" if t["isResolved"] else ""
+        for c in said:  # all of it: a reply makes no sense without what it answers
+            show(where, c)
+    if not found:
+        print("nothing from a person" + ("" if everything else " since our last push or ack (--all: older ones)"))
 
 
 def cmd_ack(led, cid, note=None):
@@ -4135,6 +4201,8 @@ def main(argv):
         cmd_blocklist(a[1:])
     elif c == "notes":
         cmd_notes(a[1:])
+    elif c == "review" and len(a) > 1:
+        cmd_review(led, a[1], "--all" in a)
     elif c == "ack" and len(a) > 1:
         cmd_ack(led, a[1], a[2] if len(a) > 2 else None)
     elif c == "baseline":

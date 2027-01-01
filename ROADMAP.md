@@ -171,6 +171,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `ship` of a follow-up: update the PR body around the block a bot wrote in it (2026-12-31: CodeRabbit's summary kept the new `pr.md` of git-pkgs/forge#286 out, and joining the two by hand published the body without our text)
 - [x] `add`, `followup`: refuse a package whose last suite failed (2026-12-31: the linter of apache/iceberg-go#3071 was gone from `/tmp`, that part ended with exit 127, and the run read only the parts that passed and published)
 - [x] `sync`: show the commits other people added to a merged PR (2026-12-31: the maintainer of git-pkgs/forge#286 fixed a pagination bug in our branch, sync only said "merged", and the run found it with a query by hand)
+- [x] `review`: what people wrote on a PR, the comments on the code included (2027-01-01: prapaa-ai/agav#1567 got a review with six of them, sync only named the reviewer, and the run read them with two API calls by hand)
 - [x] `ship --yes`: print the gates and their results, not the test output (2027-01-01: the follow-up of prapaa-ai/agav#1567 printed 300 lines of old suite logs before the link)
 
 ## Tests
