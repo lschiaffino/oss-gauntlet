@@ -669,6 +669,16 @@ class ShipFollowup(FakeGitTest):
         self.assertEqual(e["shipped_at"], "2026-12-01T10:00:00Z")
         self.assertGreater(e["last_push"], "2026-12-01T10:00:00Z")
 
+    def test_yes_prints_the_results_of_the_gauntlet_without_the_test_output(self):
+        d = self.add_followup()
+        with open(os.path.join(d, "gauntlet.md"), "w") as f:
+            f.write("# Gauntlet\n## Gate 2 - Suite\n```\n9726 passed\n```\nResult: exit 0, pass\n")
+        out = self.oss("ship", "a", "--yes").stdout
+        self.assertIn("## Gate 2 - Suite\nResult: exit 0, pass\n", out)
+        self.assertNotIn("9726 passed", out)
+        self.assertIn("Thanks, done.", out)  # what gets published stays whole
+        self.assertIn("9726 passed", self.oss("show", "a").stdout)
+
     def test_followup_updates_the_pr_body_when_pr_md_changed(self):
         d = self.add_followup()
         with open(os.path.join(d, "pr.md"), "w") as f:

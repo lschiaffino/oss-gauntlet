@@ -766,7 +766,12 @@ def cmd_add(led, path, red=None):
         print(f"the CLA is already signed ({signed} in cla_signed): needs_cla cleared, the package can ship")
 
 
-def cmd_show(led, cid):
+def gauntlet_outline(text):
+    """The gates of a gauntlet.md and their results, without the test output under them."""
+    return "\n".join(line for line in text.splitlines() if line.startswith(("## ", "Result: ")))
+
+
+def cmd_show(led, cid, brief=False):
     e = find(led, cid)
     d = os.path.join(HOME, e["dir"])
     print(f"# {e['id']}  [{e['status']}]  {e.get('issue_url', '')}\n")
@@ -778,7 +783,11 @@ def cmd_show(led, cid):
         p = os.path.join(d, name)
         if os.path.exists(p):
             with open(p) as f:
-                print(f"----- {name} -----\n{f.read()}\n")
+                text = f.read()
+            if brief and name == "gauntlet.md":
+                print(f"----- {name} (results; all of it: oss show {cid}) -----\n{gauntlet_outline(text)}\n")
+            else:
+                print(f"----- {name} -----\n{text}\n")
 
 
 def my_fork(repo):
@@ -958,7 +967,7 @@ def cmd_ship(led, cid, yes):
         signed = cla_signed_for(e["repo"])
         print(f"NOTE: the CLA is already signed ({signed} in cla_signed)." if signed
               else "NOTE: this repo asks for a CLA. Sign it on the PR.")
-    cmd_show(led, cid)
+    cmd_show(led, cid, brief=yes)
 
     if e["status"] == "followup-ready":
         confirm(f"Push the changes and reply on {e['pr_url']}?", yes)
