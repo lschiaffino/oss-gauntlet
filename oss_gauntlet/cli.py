@@ -132,7 +132,8 @@
                           (fills in missing merge dates from GitHub and saves them)
   oss merged [--markdown | --list [N]]
                           the merged PRs, newest first (--markdown: a table for a README or a post;
-                          --list: N bullets, one per repo, for a profile README)
+                          --list: N bullets, one per repo, for a profile README;
+                          --readme <file>: write them between <!-- oss merged --> markers)
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded and private repos are listed but not
@@ -3153,6 +3154,12 @@ def cmd_merged(led, args):
         print("no merged PRs yet")
         return
     day = lambda e: (e.get("merged_at") or e.get("shipped_at") or "")[:10] or "-"
+    if "--readme" in args:
+        i = args.index("--readme")
+        if i + 1 >= len(args):
+            sys.exit("usage: oss merged --readme <file> [--list N]")
+        update_readme(args[i + 1], merged_list(merged, args if "--list" in args else ["--list"]))
+        return
     if "--list" in args:
         print("\n".join(merged_list(merged, args)))
         return
@@ -3185,6 +3192,26 @@ def merged_list(merged, args):
         if len(lines) == n:
             break
     return lines
+
+
+README_START, README_END = "<!-- oss merged -->", "<!-- /oss merged -->"
+
+
+def update_readme(path, lines):
+    """Replace what sits between the two markers with the list. Writes only when it changed, so a
+    daily job that commits the file makes no empty commits."""
+    with open(path) as f:
+        text = f.read()
+    a, b = text.find(README_START), text.find(README_END)
+    if a < 0 or b < a:
+        sys.exit(f"{path}: put {README_START} and {README_END} around the list to keep up to date")
+    new = text[:a + len(README_START)] + "\n" + "\n".join(lines) + "\n" + text[b:]
+    if new == text:
+        print(f"{path}: unchanged")
+        return
+    with open(path, "w") as f:
+        f.write(new)
+    print(f"{path}: {len(lines)} merged PRs")
 
 
 def short_title(title):

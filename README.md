@@ -124,6 +124,7 @@ oss search [topic]...   label searches of the interests.yaml topics, filtered by
 oss brake               the volume brake (closed-unmerged, merge rate, silent PRs) and today's target
 oss merged [--markdown | --list [N]]
                         merged PRs, newest first; --list: N bullets, one per repo, for a profile README
+                        (--readme <file>: write them between <!-- oss merged --> and <!-- /oss merged -->)
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in

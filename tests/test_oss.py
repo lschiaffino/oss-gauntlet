@@ -2805,6 +2805,21 @@ class Merged(OssTest):
             "- [o/d#4](https://github.com/o/d/pull/4)"])
         self.assertEqual(len(self.oss("merged", "--list", "1").stdout.splitlines()), 1)
 
+    def test_merged_readme_rewrites_between_the_markers(self):
+        self.write_ledger([{"id": "a", "type": "pr", "repo": "o/a", "status": "merged", "title": "Fix it",
+                            "pr_url": "https://github.com/o/a/pull/1", "merged_at": "2026-01-05T10:00:00Z"}])
+        path = os.path.join(self.home, "README.md")
+        with open(path, "w") as f:
+            f.write("# Me\n\n<!-- oss merged -->\n- old\n<!-- /oss merged -->\nbye\n")
+        self.assertIn("1 merged PRs", self.oss("merged", "--readme", path).stdout)
+        with open(path) as f:
+            self.assertEqual(f.read(), "# Me\n\n<!-- oss merged -->\n- [o/a#1](https://github.com/o/a/pull/1): "
+                                       "fix it\n<!-- /oss merged -->\nbye\n")
+        self.assertIn("unchanged", self.oss("merged", "--readme", path).stdout)
+        with open(path, "w") as f:
+            f.write("no markers\n")
+        self.assertIn("put <!-- oss merged -->", self.oss("merged", "--readme", path, ok=False).stderr)
+
     def test_merged_fills_in_a_missing_date_from_github(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/a", "status": "merged", "pr_url": "A",
                             "shipped_at": "2026-01-01T00:00:00+00:00"}])
