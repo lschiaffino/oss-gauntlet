@@ -21,14 +21,23 @@ trap 'rm -f "$LOCK"' EXIT
 
 cd "$OSS_HOME"
 echo "$(date) start" >> "$LOGDIR/scheduler.log"
-claude -p "/oss-gauntlet
+PROMPT="/oss-gauntlet
 
 Daily headless run, nobody watching. Follow RULES.md to the letter.
 If the package passes all 6 gates, publish it with bin/oss ship <id> --yes.
 If anything needs a human decision, don't publish: leave it ready and say so in the report.
-Finish by writing reports/$DAY.md and repeating the report as the last message." \
-  --permission-mode auto > "$LOG" 2>&1
+Finish by writing reports/$DAY.md and repeating the report as the last message."
+claude -p "$PROMPT" --permission-mode auto > "$LOG" 2>&1
 RC=$?
+# A run that fails without a report is retried, with longer waits each time: an outage of the
+# subscription or of the permission classifier usually outlasts a two-minute retry.
+for WAIT in ${OSS_RETRY_WAITS-120 600 1200}; do
+  { [ $RC -eq 0 ] || [ -f "$OSS_HOME/reports/$DAY.md" ]; } && break
+  echo "$(date) rc=$RC and no report, retrying in ${WAIT}s" >> "$LOGDIR/scheduler.log"
+  sleep "$WAIT"
+  claude -p "$PROMPT" --permission-mode auto >> "$LOG" 2>&1
+  RC=$?
+done
 echo "$(date) end rc=$RC" >> "$LOGDIR/scheduler.log"
 
 MSG="Run finished (rc=$RC). reports/$DAY.md"

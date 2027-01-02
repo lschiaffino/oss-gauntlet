@@ -3144,6 +3144,40 @@ class Schedule(unittest.TestCase):
         with open(os.path.join(self.oss_home, "logs", "scheduler.log")) as f:
             self.assertRegex(f.read(), r"start\n.*end rc=0\n$")
 
+    def fail_first(self, n):
+        """Make the fake claude exit 1 on its first n calls."""
+        fake = os.path.join(self.home, ".local", "bin", "claude")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nprintf "%s\\n" "$@" >> "$FAKE_CLAUDE_LOG"\n'
+                    f'c=$(grep -c -- --permission-mode "$FAKE_CLAUDE_LOG")\n[ "$c" -le {n} ] && exit 1\necho done\n')
+
+    def test_retries_a_failed_run_with_no_report(self):
+        self.fail_first(2)
+        self.env["OSS_RETRY_WAITS"] = "0 0 0"
+        self.assertEqual(self.run_daily().count("/oss-gauntlet"), 3)
+        with open(os.path.join(self.oss_home, "logs", "scheduler.log")) as f:
+            log = f.read()
+        self.assertEqual(log.count("retrying"), 2)
+        self.assertRegex(log, r"end rc=0\n$")
+
+    def test_gives_up_after_the_last_wait(self):
+        self.fail_first(9)
+        self.env["OSS_RETRY_WAITS"] = "0 0"
+        self.assertEqual(self.run_daily().count("/oss-gauntlet"), 3)
+        with open(os.path.join(self.oss_home, "logs", "scheduler.log")) as f:
+            self.assertRegex(f.read(), r"end rc=1\n$")
+
+    def test_a_failed_run_that_wrote_its_report_is_not_retried(self):
+        self.fail_first(9)
+        self.env["OSS_RETRY_WAITS"] = "0"
+        # the fake writes the report before failing, like a run that crashed at the very end
+        fake = os.path.join(self.home, ".local", "bin", "claude")
+        with open(fake) as f:
+            body = f.read()
+        with open(fake, "w") as f:
+            f.write(body.replace("\nc=", f'\ntouch "{self.oss_home}/reports/{self.day}.md"\nc=', 1))
+        self.assertEqual(self.run_daily().count("/oss-gauntlet"), 1)
+
     def test_skips_a_day_that_has_its_report(self):
         open(os.path.join(self.oss_home, "reports", f"{self.day}.md"), "w").close()
         self.assertEqual(self.run_daily(), "")

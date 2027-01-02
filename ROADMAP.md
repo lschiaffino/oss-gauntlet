@@ -30,6 +30,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `oss sync` flags a shipped PR whose issue was closed by someone else's merged PR ("superseded by #N"), so the run doesn't wait on a PR that can't merge (2026-12-22: msoedov merged agentic_security#554 for the issue of our #553, and only a by-hand read of the PR noticed)
 - [x] `oss baseline --runs N`: run each test N times on the base, and call a test that fails some runs "flaky on the base too" instead of "the branch broke it"; with one run, a pass suggests `--runs 5` (2026-12-22: a timing-dependent reader test of study8677/awesome-architecture failed 2 of 8 runs on main, and the one baseline run passed)
 - [x] `oss status` lists package dirs under `contributions/` that no ledger entry points to (`unregistered` in `--json`), so a run picks up what an interrupted one left (2026-12-22: the 16 h run was restarted mid-gauntlet and left VUILabsAI/Luna-Translator#128 with gates 1-2 green and no ledger entry; the restart only found it through `git status`)
+- [x] `scheduled/run_daily.sh` retries a run that failed without a report, after 2, 10 and 20 minutes (`OSS_RETRY_WAITS`): on 2026-12-29 a short subscription outage failed the 22 h run in 4 seconds and the one two-minute retry failed too
 
 ## Finding work
 

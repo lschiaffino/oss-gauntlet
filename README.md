@@ -93,6 +93,8 @@ launchd on macOS (`scheduled/oss-gauntlet.plist.example`), a systemd user timer 
 (`scheduled/crontab.example`). Each file says where to copy it. To let the headless
 run publish, allow `Bash(bin/oss ship:*)` in your Claude Code permissions. Without it, the
 run leaves the package `ready` and writes the ship command in the report.
+A run that fails without writing its report is retried after 2, 10 and 20 minutes;
+set `OSS_RETRY_WAITS` (seconds, space-separated, empty for none) to change that.
 
 Deleting forks needs one more scope: `gh auth refresh -h github.com -s delete_repo`.
 
