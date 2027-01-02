@@ -2342,6 +2342,9 @@ MAYBE_DONE = re.compile(r"\b(this|it|that|issue)\b[^.\n?]{0,20}\b(looks|seems|ap
                         r" (already )?(done|fixed|implemented|resolved|addressed) already\b[^\n]{0,80}|"
                         r"\b(this|it|that|issue)\b[^.\n?]{0,20}\balready (been )?(done|fixed|implemented|resolved|addressed)\b"
                         r"[^\n]{0,80}|\b(safe|ok|okay) to close\b", re.I)
+# A box nobody ticked says nothing: every doc issue of mxsm/rocketmq-rust ends in "### Willing to contribute?
+# - [ ] I can submit a PR for this", and each one read as "mxsm offered a PR" (2027-01-02).
+UNTICKED = re.compile(r"^\s*[-*+]\s+\[ ?\].*$", re.M)
 CLAIM_DAYS = 30
 # The patterns spell the apostrophe as ', but phones and editors write I’m, it’s (msoedov/agentic_security#519,
 # 2026-12-21: "I’m working on this" read as free). Bodies are matched with every apostrophe made plain.
@@ -2465,7 +2468,7 @@ def issue_report(issue, open_mentions, login, now_=None):
         when = datetime.fromisoformat(c["createdAt"].replace("Z", "+00:00"))
         if when < since or who.lower() == login:
             continue
-        body = (c.get("body") or "").translate(APOSTROPHES)
+        body = UNTICKED.sub("", (c.get("body") or "").translate(APOSTROPHES))
         # The rule is the maintainers' own words: in the issue, or posted by a bot of the repo (kornia's
         # github-actions comment on every issue). The same words from anyone else are not a rule.
         if (c is opening or is_bot(who)) and CLAIM_FIRST.search(body):

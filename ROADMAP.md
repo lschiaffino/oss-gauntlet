@@ -180,6 +180,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `add`, `followup`: a baseline has to cover every test the last suite names as failed (2027-01-01: stackshy/cloudemu#2824 went out with three of its five failures compared, and its PR named only those)
 - [x] `issue`, `search --check`: a comment that says the issue is done is a "maybe fixed" note (2027-01-02: brunnojob/reporelief#167 read as free under "This looks done already: #143 added")
 - [x] `policy`: a PR template where the author "personally reviewed" every line of an AI-assisted PR needs a person (2027-01-02: SrivarsanK/Glide came out with only claim-first)
+- [x] `issue`, `search --check`: an unticked "I can submit a PR" box is not an offer (2027-01-02: it hid every doc issue of mxsm/rocketmq-rust as offered by its own maintainer)
 
 ## Tests
 

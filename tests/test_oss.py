@@ -3413,6 +3413,13 @@ class Issue(OssTest):
         for said in ("This is not fixed yet", "Is there a plan for this?", "I already tried that, it is still broken"):
             self.assertNotIn("maybe fixed", self.run_issue(issue_detail(comments=[("amy", 1, said)])))
 
+    def test_an_unticked_box_offers_nothing(self):
+        # mxsm/rocketmq-rust#16922 (2027-01-02): the issue form's own question read as an offer
+        out = self.run_issue(issue_detail(body="Wrong doc.\n\n### Willing to contribute?\n\n- [ ] I can submit a PR for this\n"))
+        self.assertTrue(out.strip().endswith("free"), out)
+        out = self.run_issue(issue_detail(body="Wrong doc.\n\n- [x] I can submit a PR for this\n"))
+        self.assertIn("rep offered a PR", out)
+
     def test_our_own_pr_does_not_block(self):
         out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/3", "OPEN", "me", True)]))
         self.assertIn("(closes it)", out)
