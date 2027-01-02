@@ -3503,6 +3503,18 @@ class Issue(OssTest):
                     ["api graphql -F owner=o -F name=r -f", deps, 0], ["pr list -R o/r", "[]", 0]])
         self.assertTrue(self.oss("issue", "o/r#7").stdout.strip().endswith("free"))
 
+    def test_work_that_goes_on_after_a_merge_waits_on_it(self):
+        # OpenGigantic/hachi#956 (2027-01-02): the report did not mention #945.
+        def check(body):
+            deps = json.dumps({"data": {"repository": {"n945": {"state": "OPEN"}}}})
+            self.rules([["api graphql -F owner=o -F name=r -F number=7", issue_detail(body=body), 0],
+                        ["api graphql -F owner=o -F name=r -f", deps, 0], ["pr list -R o/r", "[]", 0]])
+            return self.oss("issue", "o/r#7", ok=False).stdout
+        for body in ("The work goes on after #945 is merged, and no code is written yet.", "This can go in once #945 lands."):
+            self.assertIn("taken: waits on #945 (still open)", check(body), body)
+        for body in ("It broke after #945 was merged.", "Seen since #945 merged."):
+            self.assertTrue(check(body).strip().endswith("free"), body)
+
     def test_only_maintainers_set_what_an_issue_waits_on(self):
         out = self.run_issue(issue_detail(body="Broken since #3.", comments=[("zed", 1, "Blocked by #5 I think")]))
         self.assertNotIn("waits on", out)

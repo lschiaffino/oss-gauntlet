@@ -2578,7 +2578,10 @@ def open_mentions(owner, name, number):
 
 
 WAIT = re.compile(r"\b(start|begin|work on (this|it)|pick (this|it) up)\b[^.\n]*\bafter\b|"
-                  r"\b(blocked|depends|depending|waits?|waiting) (by|on|for|until)\b", re.I)
+                  r"\b(blocked|depends|depending|waits?|waiting) (by|on|for|until)\b|"
+                  # "The work goes on after #945 is merged" (OpenGigantic/hachi#956, 2027-01-02). In the present
+                  # only: "it broke after #945 was merged" tells where a bug comes from
+                  r"\b(after|once|when) #\d+ (is merged|is in|gets merged|merges|lands)\b", re.I)
 MAINTAINER_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")
 
 
