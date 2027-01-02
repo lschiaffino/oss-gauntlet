@@ -181,6 +181,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 - [x] `issue`, `search --check`: a comment that says the issue is done is a "maybe fixed" note (2027-01-02: brunnojob/reporelief#167 read as free under "This looks done already: #143 added")
 - [x] `policy`: a PR template where the author "personally reviewed" every line of an AI-assisted PR needs a person (2027-01-02: SrivarsanK/Glide came out with only claim-first)
 - [x] `issue`, `search --check`: an unticked "I can submit a PR" box is not an offer (2027-01-02: it hid every doc issue of mxsm/rocketmq-rust as offered by its own maintainer)
+- [x] `issue`, `search --check`: "Could I take this?" and "happy to be assigned" are claims (2027-01-02: aws-samples/sample-collaborative-ai-dlc#1096 read as free under both)
 
 ## Tests
 

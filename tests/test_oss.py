@@ -3538,6 +3538,14 @@ class Issue(OssTest):
         for body in ("I can do this in the app but not in the API.", "I can reproduce it on main."):
             self.assertTrue(self.run_issue(issue_detail(comments=[("bob", 1, body)])).strip().endswith("free"), body)
 
+    def test_a_polite_question_is_a_claim(self):
+        # aws-samples/sample-collaborative-ai-dlc#1096 and ChurchCRM/CRM#14860 (2027-01-02).
+        for body in ("Could I take the investigation on this one? I'd start by running it repeatedly.",
+                     "Could I take this follow-up?", "May I work on this?", "If you agree, I'd be happy to be assigned."):
+            self.assertIn("claimed by bob", self.run_issue(issue_detail(comments=[("bob", 1, body)])), body)
+        for body in ("Could I get the logs of a failing run?", "How could I reproduce it?"):
+            self.assertTrue(self.run_issue(issue_detail(comments=[("bob", 1, body)])).strip().endswith("free"), body)
+
     def test_an_offer_to_send_a_pr_counts_in_the_issue_and_in_comments(self):
         out = self.run_issue(issue_detail(body="Repro above.\n\nHappy to send a PR if that helps."))
         self.assertIn("rep offered a PR", out)

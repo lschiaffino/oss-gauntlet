@@ -2319,7 +2319,7 @@ ISSUE_DETAIL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|love) to (work on|take|tackle|pick)|"
-                   r"i('?ll| will) (take|work on|pick|tackle)|can i (work on|take|pick)|"
+                   r"i('?ll| will) (take|work on|pick|tackle)|(can|could|may) i (work on|take|pick|tackle)|"
                    r"(please )?assign (this |it )?to me|picking (this|it) up|"
                    r"i'?\s?a?m (taking|picking|grabbing|tackling|claiming) (this|it)\b|i'?\s?a?m on (it|this)\b)|(^|\s)/(take|claim|assign)\b|"
                    # "I can take this on" (griptape-ai/griptape#2527) and "Thanks, I can do this in the core"
@@ -2327,6 +2327,9 @@ CLAIM = re.compile(r"\b(i'?\s?a?m (currently )?working on|i('?d| would) (like|lo
                    # out: reports use it for what works ("I can do this in the app but not in the API")
                    r"\bi can (take|tackle|handle|implement|pick up|work on) (this|it)\b|"
                    r"\bthank(s| you)\b[^.\n]{0,40}\bi can do (this|it)\b|"
+                   # "Could I take the investigation on this one? [...] I'd be happy to be assigned"
+                   # (aws-samples/sample-collaborative-ai-dlc#1096) read as free on 2027-01-02
+                   r"\bi('?d| would) be (happy|glad) to be assigned\b|"
                    # Portuguese and Spanish ("eu pego" is how melgarafael/DeskcommCRM reserves an issue)
                    r"\beu (pego|fico com)\b|\bpego (esta|essa|este|esse)\b|\b(posso|quero|vou) pegar\b|"
                    r"\bestou trabalhando ni?(sso|ssa|sto|sta)\b|\byo (me )?(lo|la) (tomo|agarro)\b|"
