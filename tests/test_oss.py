@@ -3403,6 +3403,16 @@ class Issue(OssTest):
         self.assertIn("note    maybe fixed: read https://x/pull/6 and the base branch before starting", out)
         self.assertTrue(out.strip().endswith("free"), out)
 
+    def test_a_comment_that_says_it_is_done_is_a_note(self):
+        # brunnojob/reporelief#167 (2027-01-02) read as free with no hint
+        for said in ("This looks done already: #143 added `--summary-only`. Might be safe to close.",
+                     "I think this is already fixed in 2.1", "This has already been implemented by #9."):
+            out = self.run_issue(issue_detail(comments=[("amy", 1, said)]))
+            self.assertIn("note    maybe fixed: amy on ", out)
+            self.assertTrue(out.strip().endswith("free"), out)
+        for said in ("This is not fixed yet", "Is there a plan for this?", "I already tried that, it is still broken"):
+            self.assertNotIn("maybe fixed", self.run_issue(issue_detail(comments=[("amy", 1, said)])))
+
     def test_our_own_pr_does_not_block(self):
         out = self.run_issue(issue_detail(crossrefs=[("https://x/pull/3", "OPEN", "me", True)]))
         self.assertIn("(closes it)", out)

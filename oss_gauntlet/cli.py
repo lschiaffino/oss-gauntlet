@@ -122,7 +122,7 @@
                           Prints up to 8 lines per repo, newest issues first (--all: every one)
   oss search ... --check  also read each result (assignees, linked PRs, claims, offers in the
                           last 30 days, as `oss issue` does) and hide the ones someone else holds;
-                          tag [maybe fixed] an issue a merged PR mentions, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
+                          tag [maybe fixed] an issue a merged PR mentions or a comment calls done, and [fast] the repos where 3+ people opened outside PRs in the last 6 h
                           (OSS_FAST_MIN, OSS_FAST_HOURS): finish there quickly or pick another
   oss brake               the volume brake of RULES.md: closed-unmerged PRs in 7 days, merge rate
                           over 14 days, open PRs no person answered; then today's goal (10, or 5
@@ -2336,6 +2336,12 @@ OFFER = re.compile(r"\b(happy|glad|willing|able|keen) to (send|open|submit|offer
                    r"have a go at|take a stab at|work on)( up)? (a |the )?(PR|pull request|patch|fix)|"
                    r"\bI can (open|send|submit|put up|raise) (a |the )?(PR|pull request|patch)|"
                    r"\b(is|would) a (PR|pull request) (be )?welcome", re.I)
+# Someone read the code and says the issue is done. brunnojob/reporelief#167 (2027-01-02): "This looks done already:
+# #143 added `--summary-only`" read as free. Anyone can say it, so it is a note to check, not a blocker.
+MAYBE_DONE = re.compile(r"\b(this|it|that|issue)\b[^.\n?]{0,20}\b(looks|seems|appears|is|was|has been|to be)\b( to be| like it is)?"
+                        r" (already )?(done|fixed|implemented|resolved|addressed) already\b[^\n]{0,80}|"
+                        r"\b(this|it|that|issue)\b[^.\n?]{0,20}\balready (been )?(done|fixed|implemented|resolved|addressed)\b"
+                        r"[^\n]{0,80}|\b(safe|ok|okay) to close\b", re.I)
 CLAIM_DAYS = 30
 # The patterns spell the apostrophe as ', but phones and editors write I’m, it’s (msoedov/agentic_security#519,
 # 2026-12-21: "I’m working on this" read as free). Bodies are matched with every apostrophe made plain.
@@ -2472,6 +2478,9 @@ def issue_report(issue, open_mentions, login, now_=None):
             blockers.append(f"reserved for {'@' + handle.group(1) if handle else 'someone else'} "
                             f"on {c['createdAt'][:10]}")
             continue
+        said_done = None if c is opening else MAYBE_DONE.search(body)
+        if said_done:
+            lines.append(f"note    maybe fixed: {who} on {c['createdAt'][:10]}: \"{said_done.group(0).strip()}\"")
         m = CLAIM.search(body)
         if m:
             lines.append(f"claim   {c['createdAt'][:10]} {who}: \"{m.group(0).strip()}\"")
