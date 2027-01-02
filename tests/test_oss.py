@@ -934,6 +934,23 @@ class Reproduce(OssTest):
         self.assertIn("has no attribute 'y'", g)
         self.assertIn("Result: pass", g)
 
+    def test_a_command_that_hides_its_exit_code_is_refused(self):
+        # 2027-01-02: `sh -c '... vitest ... 2>&1 | tail -30'` recorded a failing test as exit 0
+        piped = self.TEST + " 2>&1 | tail -30"
+        before = self.read(self.gauntlet) if os.path.exists(self.gauntlet) else None
+        for args in (["reproduce", "a", "lib.py", "--", "sh", "-c", piped], ["reproduce", "a", "lib.py", "--", piped],
+                     ["suite", "a", "--", "true", ":::", "bash", "-c", piped], ["suite", "a", "--", piped],
+                     ["baseline", "a", "t", "--", "echo {} | tee log"]):
+            r = self.oss(*args, ok=False)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("a failure looks like a pass: drop `| t", r.stderr)
+        self.assertEqual(self.read(self.gauntlet) if os.path.exists(self.gauntlet) else None, before)
+        # These keep the exit code that matters, or have no pipe at all
+        for cmd in (["bash", "-c", "set -o pipefail; " + piped], [self.TEST + " && echo ok | grep -q ok"],
+                    ["sh", "-c", self.TEST + " || exit 3"], ["sh", "-c", self.TEST, "a|tail"]):
+            r = self.oss("reproduce", "a", "lib.py", "--", *cmd)
+            self.assertIn("with the fix: exit 0: pass", r.stdout, cmd)
+
     def test_output_that_is_not_utf8_does_not_crash_it(self):
         # 2026-12-22: a Go test on macOS printed a file name with a \xff byte and the gate died
         r = self.oss("reproduce", "a", "lib.py", "--", "printf 'open bad \\377 utf-8: illegal byte sequence\\n'; " + self.TEST)

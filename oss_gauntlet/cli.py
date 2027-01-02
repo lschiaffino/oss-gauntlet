@@ -3470,6 +3470,28 @@ def base_ref(clone, base, refs=None):
     return None
 
 
+OUTPUT_FILTER = re.compile(r"(?<!\|)\|&?\s*(tail|head|cat|tee|less|sed|awk|cut|sort|uniq|tr)\b[^|;&]*$")
+
+
+def refuse_hidden_exit(cmd):
+    """Stop before running a command whose exit code is the one of `| tail`, not of the tests. On 2027-01-02 a test
+    of F3-Nation/f3-nation that failed without the fix was recorded as `exit 0`; a red suite would look green.
+    Only shell text counts: a command in one argument, or what follows `-c` of a shell. `| grep` is a check."""
+    part = []
+    for word in [*cmd, ":::"]:
+        if word != ":::":
+            part.append(word)
+            continue
+        text = part[0] if len(part) == 1 else ""
+        if len(part) > 2 and os.path.basename(part[0]) in ("sh", "bash", "zsh") and part[1].endswith("c"):
+            text = part[2]
+        m = OUTPUT_FILTER.search(text.strip())
+        if m and "pipefail" not in text:
+            sys.exit(f"the command ends in `| {m[1]}`, so its exit code is {m[1]}'s and a failure looks like a pass: "
+                     f"drop `{m[0].strip()}` (gauntlet.md keeps only the last lines anyway)")
+        part = []
+
+
 def run_test(cmd, cwd, env=None):
     """Run the test command in the clone: (exit code, combined output). One argument runs through the shell.
     Bytes that aren't UTF-8 (a test that names a file b"bad \\xff") come out as U+FFFD instead of crashing."""
@@ -3530,6 +3552,7 @@ def cmd_reproduce(args):
     head = [a for a in head if a not in ("--check", "--followup")]
     if len(head) < 2 or not cmd:
         sys.exit(usage)
+    refuse_hidden_exit(cmd)
     cid, paths = head[0], head[1:]
     what = "check" if check else "test"
     meta = package_meta(cid)
@@ -3734,6 +3757,7 @@ def cmd_baseline(args):
         sys.exit(usage)
     i = args.index("--")
     cid, tests, cmd = args[0], args[1:i], args[i + 1:]
+    refuse_hidden_exit(cmd)
     meta = package_meta(cid)
     if meta is None:
         sys.exit(f"no package {cid} (contributions/{cid}/meta.json)")
@@ -4023,6 +4047,7 @@ def cmd_suite(args):
     head, cmd = args[:i], args[i + 1:]
     if len(head) != 1 or not cmd:
         sys.exit(usage)
+    refuse_hidden_exit(cmd)
     cid = head[0]
     meta = package_meta(cid)
     if meta is None:
