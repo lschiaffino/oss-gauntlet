@@ -2793,6 +2793,18 @@ class Merged(OssTest):
         self.assertEqual(md[2], "| 2026-01-04 | [o/b](https://github.com/o/b) | [#9](https://github.com/o/b/pull/9) Fix \\| b |")
         self.assertEqual(len(md), 4)
 
+    def test_merged_list_keeps_one_pr_per_repo(self):
+        def m(i, repo, n, title, day):
+            return {"id": i, "type": "pr", "repo": repo, "status": "merged", "title": title,
+                    "pr_url": f"https://github.com/{repo}/pull/{n}", "merged_at": f"2026-01-{day:02}T10:00:00Z"}
+        self.write_ledger([m("a", "o/a", 1, "feat(ui): Add a snow light", 5), m("b", "o/a", 2, "Older one", 4),
+                           m("c", "o/c", 3, "DNS names: refuse control characters", 3), m("d", "o/d", 4, "", 2)])
+        self.assertEqual(self.oss("merged", "--list").stdout.splitlines(), [
+            "- [o/a#1](https://github.com/o/a/pull/1): add a snow light",
+            "- [o/c#3](https://github.com/o/c/pull/3): DNS names: refuse control characters",
+            "- [o/d#4](https://github.com/o/d/pull/4)"])
+        self.assertEqual(len(self.oss("merged", "--list", "1").stdout.splitlines()), 1)
+
     def test_merged_fills_in_a_missing_date_from_github(self):
         self.write_ledger([{"id": "a", "type": "pr", "repo": "o/a", "status": "merged", "pr_url": "A",
                             "shipped_at": "2026-01-01T00:00:00+00:00"}])

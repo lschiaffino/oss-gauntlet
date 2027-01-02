@@ -65,6 +65,7 @@ Each item is one change with its tests. Take them top to bottom unless a bug rep
 
 - [x] `oss stats`: shipped, merged, closed, skipped, merge rate, median time to merge
 - [x] `oss merged --markdown`: the table of merged PRs, ready for a profile README or a post
+- [x] `oss merged --list [N]`: N bullets for a profile README, one PR per repo and titles without the `fix(x):` prefix (2026-12-29: the profile's "Recently merged" list was a week old and was rebuilt by hand)
 - [x] `oss status --json`
 - [x] `oss today`: commits and PRs the GitHub user made today, from `contributionsCollection`
 - [x] `oss brake`: the volume brake of RULES.md (closed-unmerged in 7 days, merge rate over 14 days, open PRs no person answered) and the target of the run. Until 2026-12-20 every run worked it out by hand from the ledger, and `sync` didn't record whether a person ever replied

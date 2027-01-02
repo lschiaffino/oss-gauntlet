@@ -130,7 +130,9 @@
                           With the brake on it says when it lifts if nothing else trips it
   oss stats               shipped, merged, closed, skipped, merge rate and median time to merge
                           (fills in missing merge dates from GitHub and saves them)
-  oss merged [--markdown]  the merged PRs, newest first (--markdown: a table for a README or a post)
+  oss merged [--markdown | --list [N]]
+                          the merged PRs, newest first (--markdown: a table for a README or a post;
+                          --list: N bullets, one per repo, for a profile README)
   oss today [--exclude o/r]... [--goal N]
                           commits per repo and PRs the GitHub user made since local midnight
                           (contributionsCollection); excluded and private repos are listed but not
@@ -3151,6 +3153,9 @@ def cmd_merged(led, args):
         print("no merged PRs yet")
         return
     day = lambda e: (e.get("merged_at") or e.get("shipped_at") or "")[:10] or "-"
+    if "--list" in args:
+        print("\n".join(merged_list(merged, args)))
+        return
     if "--markdown" not in args:
         for e in merged:
             print(f"{day(e)}  {e['repo']:40} {e['pr_url']}  {e.get('title', '')}")
@@ -3162,6 +3167,33 @@ def cmd_merged(led, args):
         number = e["pr_url"].rstrip("/").rsplit("/", 1)[-1]
         title = f" {cell(e['title'])}" if e.get("title") else ""
         print(f"| {day(e)} | [{e['repo']}](https://github.com/{e['repo']}) | [#{number}]({e['pr_url']}){title} |")
+
+
+def merged_list(merged, args):
+    """`--list [N]`: bullets for a profile README, newest first, one PR per repo so a busy repo
+    doesn't fill the list, N of them (8 by default)."""
+    i = args.index("--list")
+    n = int(args[i + 1]) if i + 1 < len(args) and args[i + 1].isdigit() else 8
+    seen, lines = set(), []
+    for e in merged:
+        if e["repo"] in seen:
+            continue
+        seen.add(e["repo"])
+        number = e["pr_url"].rstrip("/").rsplit("/", 1)[-1]
+        title = short_title(e.get("title") or "")
+        lines.append(f"- [{e['repo']}#{number}]({e['pr_url']})" + (f": {title}" if title else ""))
+        if len(lines) == n:
+            break
+    return lines
+
+
+def short_title(title):
+    """A PR title as it reads after a colon: no conventional-commit prefix ("fix(ui): "), and a
+    lowercase first letter unless the first word is an acronym ("DNS ...")."""
+    t = re.sub(r"^[a-z]+(\([^)]*\))?!?:\s*", "", title.strip())
+    if t[:1].isupper() and not t[1:2].isupper():
+        t = t[0].lower() + t[1:]
+    return t.replace("\n", " ")
 
 
 def oss_executable():

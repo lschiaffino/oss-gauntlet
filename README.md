@@ -122,6 +122,8 @@ oss notes <o/r> [add "text"]
                         how to work in a repo, kept from one run to the next
 oss search [topic]...   label searches of the interests.yaml topics, filtered by the repo rules
 oss brake               the volume brake (closed-unmerged, merge rate, silent PRs) and today's target
+oss merged [--markdown | --list [N]]
+                        merged PRs, newest first; --list: N bullets, one per repo, for a profile README
 ```
 
 `oss repos` takes names, `owner/name#N` or GitHub URLs (and `-` for stdin), asks GitHub in
