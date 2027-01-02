@@ -2685,7 +2685,10 @@ POLICY_RULES = [
     ("no-autonomous-ai", re.compile(rf"(?=.*({_AI}|\bagents?\b|\bagentic\b|\bbots?\b))(?=.*{_AUTONOMY}).*{_BAN}|"
                                     # "All code should be reviewed by a human before being submitted as a PR"
                                     r"(must|should|has to) be (read|reviewed|checked) by (a |an )?(human|person)\b.{0,20}"
-                                    r"\bbefore\b.{0,20}\b(submit|submission|open)", re.I)),
+                                    r"\bbefore\b.{0,20}\b(submit|submission|open)|"
+                                    # "If AI tools or automated agents assisted with this PR, I personally reviewed, tested,
+                                    # and understand every changed line." in SrivarsanK/Glide's PR template, 2027-01-02
+                                    r"\bpersonally (review|read|check|test|underst[ao]+)\w*\b.{0,60}\b(every|each|all)\b", re.I)),
     ("ai-restriction", re.compile(rf"(?=.*({_AI}|{_AGENT_CONTRIB})).*{_BAN}", re.I)),
     ("no-coauthor-trailer", re.compile(rf"(?=.*co-?authored-?by).*{_BAN}|{_BAN}.*co-?authored-?by|"
                                        # "Commit titles are single declarative sentences. No trailers." in the

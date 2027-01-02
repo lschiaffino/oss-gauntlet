@@ -3825,6 +3825,16 @@ class Policy(OssTest):
         out = self.run_policy({"CONTRIBUTING.md": "Do not open a PR without approval of the issue by a maintainer.\n"}).stdout
         self.assertNotIn("human-approval", out)
 
+    def test_a_person_who_reviewed_every_line_is_a_person_in_the_loop(self):
+        # SrivarsanK/Glide's PR template, 2027-01-02: only "claim-first" was reported
+        line = ("- [ ] If AI tools or automated agents assisted with this PR, I personally reviewed, tested, and "
+                "understand every changed line.\n")
+        out = self.run_policy({".github/pull_request_template.md": line}).stdout
+        self.assertIn("no-autonomous-ai     .github/pull_request_template.md:1", out)
+        self.assertIn("oss blocklist add o/r", out)
+        out = self.run_policy({"CONTRIBUTING.md": "I personally review PRs on weekends.\n"}).stdout
+        self.assertIn("no AI restriction found", out)
+
     def test_a_tree_that_cannot_be_read_still_gives_an_answer(self):
         out = self.run_policy({"CONTRIBUTING.md": "Run the tests.\n"}).stdout
         self.assertIn("no AI restriction found", out)
